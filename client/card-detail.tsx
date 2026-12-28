@@ -2,13 +2,14 @@ import { openExternalUrl } from "@getpaseo/plugin/client";
 import { copyText, ScrollView, TextInput, useToast } from "@getpaseo/plugin/client/react-native";
 import { SettingsCard, SettingsSelect } from "@getpaseo/plugin/client/ui";
 import { type ReactNode, useRef, useState } from "react";
-import { Pressable, Text, View } from "react-native";
+import { KeyboardAvoidingView, Pressable, Text, View } from "react-native";
 import { type CardPatch, COLUMNS, type ColumnId, type Fields, type Option, type Schedule } from "../shared/board";
 import { timeAgo } from "../shared/time";
 import { Button, IconButton, inputStyle, LabelPill, RepoTag, ScheduleBadge, TaskProgress, type Theme } from "./controls";
 import { IssueBody } from "./issue-body";
+import { type AgentGoal, useAgentComposer } from "./start-agent";
 import { type BoardCard, repoName } from "./use-boards";
-import { useEscape } from "./web";
+import { isWeb, useEscape } from "./web";
 
 const NONE = "none";
 const FILL = { position: "absolute", top: 0, right: 0, bottom: 0, left: 0 } as const;
@@ -24,13 +25,15 @@ export function CardDetail({
   card,
   fields,
   board,
+  boardId,
+  startAgent,
   schedule,
   saving,
   onClose,
   onMove,
   onUpdate,
   onOpenLabels,
-  onStartAgent,
+  onAgentStarted,
   onArchive,
 }: {
   theme: Theme;
@@ -39,6 +42,9 @@ export function CardDetail({
   fields: Fields;
   // Name of the GitHub project behind the columns, if one is used.
   board: string | null;
+  boardId: string | null;
+  // Opened to start an agent: the chat field is ready to type in.
+  startAgent: boolean;
   schedule?: Schedule;
   // A change is on its way to GitHub.
   saving: boolean;
@@ -47,7 +53,7 @@ export function CardDetail({
   // `onSaved` runs once GitHub has the change.
   onUpdate(patch: CardPatch, onSaved?: () => void): void;
   onOpenLabels(button: View | null): void;
-  onStartAgent(): void;
+  onAgentStarted(agentId: string, goal: AgentGoal): void;
   onArchive(): void;
 }) {
   const toast = useToast();
@@ -59,6 +65,8 @@ export function CardDetail({
   const wide = width >= TWO_COLUMNS;
   const padding = compact ? 16 : 32;
   const done = card.column === "done";
+  const rootRef = useRef<View>(null);
+  const agent = useAgentComposer({ theme, compact, card, boardId, rootRef, startOpen: startAgent, hidden: !!draft, onStarted: onAgentStarted });
   const changed = !!draft && (draft.title.trim() !== draft.from.title || draft.body !== plainLines(draft.from.body));
   const stopEditing = () => {
     setDraft(null);
@@ -140,12 +148,12 @@ export function CardDetail({
       {/* Hidden while editing: these leave the issue, and the draft with it. */}
       {!draft ? (
         <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
-          {!done ? <Button theme={theme} label="Start agent" icon="Play" primary onPress={onStartAgent} /> : null}
           {!done ? <Button theme={theme} label="Close issue" icon="CircleCheck" onPress={() => onMove("done")} /> : null}
           <Button theme={theme} label="Archive" icon="Archive" onPress={onArchive} />
         </View>
       ) : null}
-      {schedule ? <ScheduleBadge theme={theme} schedule={schedule} long /> : null}
+      {/* On an open issue the chat field shows it. */}
+      {done && schedule ? <ScheduleBadge theme={theme} schedule={schedule} long /> : null}
 
       <SettingsCard>
         <SettingsSelect
@@ -208,8 +216,9 @@ export function CardDetail({
   );
 
   return (
-    <View style={{ ...FILL, zIndex: 10, alignItems: "center", justifyContent: "center", padding: compact ? 0 : 24 }}>
-      <Pressable accessibilityLabel="Close the issue" onPress={leave} style={{ ...FILL, backgroundColor: "rgba(0, 0, 0, 0.45)" }} />
+    <View ref={rootRef} style={{ ...FILL, zIndex: 10, alignItems: "center", justifyContent: "center", padding: compact ? 0 : 24 }}>
+      {/* A stray click doesn't throw away a message to the agent. */}
+      <Pressable accessibilityLabel="Close the issue" onPress={() => !agent.typed && leave()} style={{ ...FILL, backgroundColor: "rgba(0, 0, 0, 0.45)" }} />
       <View
         accessibilityLabel={`Issue ${card.number}`}
         onLayout={({ nativeEvent: { layout } }) => setSize({ width: layout.width, height: layout.height })}
@@ -254,14 +263,17 @@ export function CardDetail({
         </View>
         {wide ? (
           <View style={{ flex: 1, minHeight: 0, flexDirection: "row" }}>
-            <ScrollView key={card.key} style={{ flex: 1 }} contentContainerStyle={{ gap: 20, padding, paddingBottom: 48 }}>
-              {editor ?? (
-                <>
-                  {title}
-                  {body}
-                </>
-              )}
-            </ScrollView>
+            <View style={{ flex: 1, minWidth: 0 }}>
+              <ScrollView key={card.key} style={{ flex: 1 }} contentContainerStyle={{ gap: 20, padding, paddingBottom: 48 }}>
+                {editor ?? (
+                  <>
+                    {title}
+                    {body}
+                  </>
+                )}
+              </ScrollView>
+              {done ? null : agent.field}
+            </View>
             <ScrollView
               style={{ flexGrow: 0, flexShrink: 0, width: 320, borderLeftWidth: 1, borderLeftColor: theme.colors.border }}
               contentContainerStyle={{ gap: 16, padding: 20 }}
@@ -270,18 +282,23 @@ export function CardDetail({
             </ScrollView>
           </View>
         ) : (
-          <ScrollView key={card.key} style={{ flex: 1 }} contentContainerStyle={{ gap: 16, padding, paddingBottom: 48 }}>
-            {editor ?? (
-              <>
-                {title}
-                {details}
-                <View style={{ height: 1, backgroundColor: theme.colors.border }} />
-                {body}
-              </>
-            )}
-          </ScrollView>
+          // Keeps the chat field above the keyboard in the phone apps.
+          <KeyboardAvoidingView enabled={!isWeb} behavior="padding" style={{ flex: 1, minHeight: 0 }}>
+            <ScrollView key={card.key} style={{ flex: 1 }} contentContainerStyle={{ gap: 16, padding, paddingBottom: 48 }}>
+              {editor ?? (
+                <>
+                  {title}
+                  {details}
+                  <View style={{ height: 1, backgroundColor: theme.colors.border }} />
+                  {body}
+                </>
+              )}
+            </ScrollView>
+            {done ? null : agent.field}
+          </KeyboardAvoidingView>
         )}
       </View>
+      {agent.menu}
     </View>
   );
 }

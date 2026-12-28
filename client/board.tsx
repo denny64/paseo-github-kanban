@@ -30,7 +30,7 @@ import { FILTER_IDS, FilterBar, filterOptions } from "./filter-bar";
 import { ListView } from "./list-view";
 import { Menu, type MenuOption, useMenu } from "./menu";
 import { NewCardModal } from "./new-card-modal";
-import { type AgentGoal, StartAgentModal } from "./start-agent-modal";
+import type { AgentGoal } from "./start-agent";
 import {
   type BoardCard,
   cardRef,
@@ -94,7 +94,16 @@ export function BoardSurface({ theme, layout, navigation }: PluginSurfaceProps) 
   const drag = useCardDrag((card, column) => move.mutate({ card, column }));
 
   const [openCard, setOpenCard] = useState<string | null>(null);
-  const [startFor, setStartFor] = useState<string | null>(null);
+  // Whether the open card was opened to start an agent.
+  const [starting, setStarting] = useState(false);
+  const openIssue = (key: string) => {
+    setStarting(false);
+    setOpenCard(key);
+  };
+  const startAgentOn = (key: string) => {
+    setStarting(true);
+    setOpenCard(key);
+  };
   const [clearingDone, setClearingDone] = useState(false);
   const [creating, setCreating] = useState(false);
   const [compactColumn, setCompactColumn] = useState<ColumnId>("todo");
@@ -187,8 +196,8 @@ export function BoardSurface({ theme, layout, navigation }: PluginSurfaceProps) 
         byColumn={byColumn}
         schedules={schedules}
         openKey={openCard}
-        onOpen={setOpenCard}
-        onStartAgent={setStartFor}
+        onOpen={openIssue}
+        onStartAgent={startAgentOn}
         onArchive={archiveKey}
         onClearDone={() => setClearingDone(true)}
       />
@@ -217,8 +226,8 @@ export function BoardSurface({ theme, layout, navigation }: PluginSurfaceProps) 
           schedules={schedules}
           drag={drag}
           openKey={null}
-          onOpen={setOpenCard}
-          onStartAgent={setStartFor}
+          onOpen={openIssue}
+          onStartAgent={startAgentOn}
           onArchive={archiveKey}
           compact
         />
@@ -248,8 +257,8 @@ export function BoardSurface({ theme, layout, navigation }: PluginSurfaceProps) 
               schedules={schedules}
               drag={drag}
               openKey={openCard}
-              onOpen={setOpenCard}
-              onStartAgent={setStartFor}
+              onOpen={openIssue}
+              onStartAgent={startAgentOn}
               onArchive={archiveKey}
               onClearDone={() => setClearingDone(true)}
             />
@@ -263,10 +272,8 @@ export function BoardSurface({ theme, layout, navigation }: PluginSurfaceProps) 
   const cardFields = boards.repos.find((r) => r.repo.nameWithOwner === card?.repo.nameWithOwner)?.fields;
   const updateCard = (patch: CardPatch, onSaved?: () => void) =>
     card && cardFields && update.mutate({ card, fields: cardFields, patch }, { onSuccess: onSaved });
-  const startCard = boards.cards.find((c) => c.key === startFor);
   const agentStarted = (started: BoardCard, agentId: string, goal: AgentGoal = "build") => {
     setOpenCard(null);
-    setStartFor(null);
     // Talking an issue through isn't work in progress yet.
     if (goal === "build") move.mutate({ card: started, column: "in-progress" });
     navigation?.openAgent({ agentId });
@@ -412,25 +419,14 @@ export function BoardSurface({ theme, layout, navigation }: PluginSurfaceProps) 
           onMove={(column) => move.mutate({ card, column })}
           onUpdate={updateCard}
           onOpenLabels={(button) => menu.open("card-labels", button)}
-          onStartAgent={() => setStartFor(card.key)}
+          boardId={boardId ?? null}
+          startAgent={starting}
+          onAgentStarted={(agentId, goal) => agentStarted(card, agentId, goal)}
           onArchive={() => {
             setOpenCard(null);
             archive.mutate(card);
             toast.show(`Archived ${cardRef(card)}. Reopen it on GitHub to bring it back.`);
           }}
-        />
-      ) : null}
-
-      {startCard ? (
-        <StartAgentModal
-          // Not the bare key: the card view beside it already uses that.
-          key={`start ${startCard.key}`}
-          compact={layout.compact}
-          theme={theme}
-          card={startCard}
-          boardId={boardId ?? null}
-          onClose={() => setStartFor(null)}
-          onStarted={(agentId, goal) => agentStarted(startCard, agentId, goal)}
         />
       ) : null}
 

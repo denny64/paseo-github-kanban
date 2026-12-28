@@ -60,7 +60,7 @@ The toggle in the header switches between the board and a **list view**. Priorit
 
 ## Starting an agent
 
-Press the ▶ button on a card or list row, or **Start agent** in the card view. It opens like a chat: the standard first message is on top, where the pencil edits it, and you can type your own message below it. Pick an agent under the text field and send. The plugin:
+Open a card: the field at the bottom starts an agent on it. The ▶ button on a card or list row opens the card with that field ready to type in. Your own message is optional, because a standard text goes along with it; **Standard text** shows it and lets you edit it. Pick an agent under the field and press **Start agent**. The plugin:
 
 1. Creates a workspace on a new worktree branched from the project.
 2. Starts the agent there with the issue attached.
@@ -75,7 +75,7 @@ In Build, the first message tells the agent to open a pull request that includes
 
 ## Scheduling an agent
 
-To start an agent later, for example overnight, choose a time instead of **Now** under the text field, then press **Schedule**. The choices are in 1 or 3 hours, or the next 11 pm, 2 am or 9 am. The card shows a clock with the start time.
+To start an agent later, for example overnight, choose a time instead of **Now** under the field, then press **Schedule**. The choices are in 1 or 3 hours, or the next 11 pm, 2 am or 9 am. The card shows a clock with the start time.
 
 The Paseo daemon starts the agent at that time, even if the app is closed, using the agent, thinking level and first message you chose. Then it moves the card to **In progress**. Images aren't kept for scheduled starts.
 

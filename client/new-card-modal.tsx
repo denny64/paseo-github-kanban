@@ -7,7 +7,7 @@ import { Text, View } from "react-native";
 import { SettingsCard, SettingsSelect } from "@getpaseo/plugin/client/ui";
 import { type Card, createCardRpc } from "../shared/board";
 import { startAgent } from "../shared/start-agent";
-import { AgentPicker, agentPrompt, useAgentPicker } from "./start-agent-modal";
+import { AgentPicker, agentPrompt, useAgentPicker } from "./start-agent";
 import { Button, errorMessage, inputStyle, type Theme } from "./controls";
 import { ImageAttachments, useImages } from "./images";
 import { OptionSelect } from "./card-detail";
