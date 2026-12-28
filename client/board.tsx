@@ -1,16 +1,56 @@
 import type { PluginSurfaceProps } from "@getpaseo/plugin/client";
-import { usePaseo, useSettings } from "@getpaseo/plugin/client";
+import { usePaseo } from "@getpaseo/plugin/client";
 import { Icon, Modal, ScrollView, useToast } from "@getpaseo/plugin/client/react-native";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useMemo, useState } from "react";
 import { Pressable, Text, View } from "react-native";
-import { boardSettings, COLUMNS, type ColumnId, type Schedule } from "../shared/board";
-import { CardModal, StartAgentModal } from "./card-modal";
-import { Button, ColumnHeading, columnColor, errorMessage, IconButton, LabelPill, RepoTag, ScheduleBadge, TextAction, type Theme } from "./controls";
+import { type CardPatch, COLUMNS, type ColumnId, type Schedule } from "../shared/board";
+import { compareCards, type FilterId, matches, NO_FILTERS, SORTS, type SortId } from "../shared/filters";
+import { CardDetail } from "./card-detail";
+import {
+  Button,
+  ColumnHeading,
+  columnColor,
+  errorMessage,
+  GitHubIcon,
+  IconButton,
+  LabelPill,
+  LANE_COLOR,
+  PriorityTag,
+  RepoTag,
+  ScheduleBadge,
+  TaskProgress,
+  TextAction,
+  type Theme,
+  TypeTag,
+} from "./controls";
 import { type CardDrag, DragOverlay, Draggable, useCardDrag } from "./drag";
+import { FILTER_IDS, FilterBar, filterOptions } from "./filter-bar";
 import { ListView } from "./list-view";
+import { Menu, type MenuOption, useMenu } from "./menu";
 import { NewCardModal } from "./new-card-modal";
-import { type BoardCard, cardRef, repoName, useArchiveCard, useBoards, useMoveCard, usePutCard, useSchedules } from "./use-boards";
+import { StartAgentModal } from "./start-agent-modal";
+import {
+  type BoardCard,
+  cardRef,
+  repoName,
+  useArchiveCard,
+  useBoards,
+  useGitHubBoards,
+  useMoveCard,
+  usePutCard,
+  useSchedules,
+  useUpdateCard,
+} from "./use-boards";
+import { usePrefs } from "./use-prefs";
+
+// Narrower than this and a column scrolls out of view instead of squeezing its cards.
+const MIN_COLUMN_WIDTH = 300;
+const COLUMN_GAP = 12;
+const BOARD_PADDING = 24;
+
+// The saved choice for "no GitHub project, use the kanban labels".
+const LABELS = "labels";
 
 type ViewMode = "board" | "list";
 
@@ -18,7 +58,8 @@ export function BoardSurface({ theme, layout, navigation }: PluginSurfaceProps) 
   const paseo = usePaseo();
   const toast = useToast();
   const queryClient = useQueryClient();
-  const settings = useSettings(boardSettings);
+  const { prefs, ready: prefsReady, update: updatePrefs } = usePrefs();
+  const { view, sort, filters } = prefs;
 
   const projects = useQuery({
     queryKey: ["projects"],
@@ -30,15 +71,25 @@ export function BoardSurface({ theme, layout, navigation }: PluginSurfaceProps) 
     [paseo, queryClient],
   );
 
-  const values = settings.status === "ready" ? settings.values : null;
+  const gitHubBoards = useGitHubBoards();
+  const projectBoards = gitHubBoards.data?.boards ?? [];
+  // Your saved GitHub project, or without a choice your only one. Undefined until that's known.
+  // It stays unknown when loading them fails: falling back to labels would show the wrong columns.
+  const boardId: string | null | undefined =
+    !prefsReady || !gitHubBoards.data
+      ? undefined
+      : prefs.board === LABELS
+        ? null
+        : (projectBoards.find((b) => b.id === prefs.board) ?? (projectBoards.length === 1 ? projectBoards[0] : null))?.id ?? null;
 
   // ponytail: one gh round trip per repo per refresh, so the board polls every
   // 5 min instead of every minute; move to a single GraphQL query if that bites.
-  const boards = useBoards(projects.data ?? [], 300_000);
+  const boards = useBoards(projects.data ?? [], boardId, 300_000);
   const schedules = useSchedules();
-  const putCard = usePutCard();
-  const move = useMoveCard((error) => toast.error(`Couldn't move the card: ${errorMessage(error)}`));
-  const archive = useArchiveCard((error) => toast.error(`Couldn't archive the card: ${errorMessage(error)}`));
+  const putCard = usePutCard(boardId ?? null);
+  const move = useMoveCard(boardId ?? null, (error) => toast.error(`Couldn't move the card: ${errorMessage(error)}`));
+  const archive = useArchiveCard(boardId ?? null, (error) => toast.error(`Couldn't archive the card: ${errorMessage(error)}`));
+  const update = useUpdateCard(boardId ?? null, (error) => toast.error(`Couldn't save the change: ${errorMessage(error)}`));
   const drag = useCardDrag((card, column) => move.mutate({ card, column }));
 
   const [openCard, setOpenCard] = useState<string | null>(null);
@@ -46,15 +97,20 @@ export function BoardSurface({ theme, layout, navigation }: PluginSurfaceProps) 
   const [clearingDone, setClearingDone] = useState(false);
   const [creating, setCreating] = useState(false);
   const [compactColumn, setCompactColumn] = useState<ColumnId>("todo");
-  // Local override so the toggle flips instantly; the saved setting catches up.
-  const [viewOverride, setViewOverride] = useState<ViewMode | null>(null);
-  const view = viewOverride ?? values?.view ?? "board";
+  const menu = useMenu(drag.rootRef);
+  const [boardWidth, setBoardWidth] = useState(0);
 
+  const options = useMemo(() => filterOptions(boards.repos, boards.cards), [boards.repos, boards.cards]);
+  const shown = useMemo(() => boards.cards.filter((card) => matches(card, filters)), [boards.cards, filters]);
   const byColumn = useMemo(() => {
     const groups = new Map<ColumnId, BoardCard[]>(COLUMNS.map((c) => [c.id, []]));
-    for (const card of boards.cards) groups.get(card.column)!.push(card);
+    for (const card of shown) groups.get(card.column)!.push(card);
+    for (const [column, cards] of groups) {
+      // What was finished last matters more there than how urgent it was.
+      cards.sort(compareCards(column === "done" && sort.by === "priority" ? { by: "updated", reverse: false } : sort));
+    }
     return groups;
-  }, [boards.cards]);
+  }, [shown, sort]);
 
   const styles = useMemo(
     () => ({
@@ -75,19 +131,16 @@ export function BoardSurface({ theme, layout, navigation }: PluginSurfaceProps) 
       message: { padding: layout.compact ? 16 : 24, gap: 12, alignItems: "flex-start" as const },
       messageText: { color: theme.colors.foregroundMuted, fontSize: 14 },
       notice: { color: theme.colors.foregroundMuted, fontSize: 12, paddingHorizontal: layout.compact ? 16 : 24, paddingBottom: 8 },
-      columns: { flex: 1, flexDirection: "row" as const, gap: 16, paddingHorizontal: 24, paddingBottom: 16 },
+      columns: { gap: COLUMN_GAP, paddingHorizontal: BOARD_PADDING, paddingBottom: 16 },
       tabs: { flexGrow: 0, paddingHorizontal: 16 },
       tabsContent: { gap: 8, paddingBottom: 8 },
     }),
     [theme, layout.compact],
   );
 
-  const saveSettings = (patch: Partial<NonNullable<typeof values>>) => {
-    if (settings.status === "ready") void settings.save({ ...settings.values, ...patch }, settings.revision);
-  };
-  const selectView = (next: ViewMode) => {
-    setViewOverride(next);
-    saveSettings({ view: next });
+  const toggleFilter = (id: FilterId, value: string) => {
+    const picked = filters[id];
+    updatePrefs({ filters: { ...filters, [id]: picked.includes(value) ? picked.filter((v) => v !== value) : [...picked, value] } });
   };
 
   const archiveKey = (key: string) => {
@@ -101,11 +154,22 @@ export function BoardSurface({ theme, layout, navigation }: PluginSurfaceProps) 
     toast.show(`Archived ${done.length} done ${done.length === 1 ? "card" : "cards"}.`);
   };
 
+  const columnWidth = Math.max(
+    MIN_COLUMN_WIDTH,
+    Math.floor((boardWidth - 2 * BOARD_PADDING - (COLUMNS.length - 1) * COLUMN_GAP) / COLUMNS.length),
+  );
+
   let body: React.ReactNode;
   if (projects.isError) {
     body = <Message styles={styles} text={errorMessage(projects.error)} />;
   } else if (projects.data && projects.data.length === 0) {
     body = <Message styles={styles} text="Add a git project in Paseo to see its GitHub issues here." />;
+  } else if (gitHubBoards.isError && !gitHubBoards.data) {
+    body = (
+      <Message styles={styles} text={`Couldn't load your GitHub projects: ${errorMessage(gitHubBoards.error)}`}>
+        <Button theme={theme} label="Try again" icon="RotateCw" onPress={() => gitHubBoards.refetch()} />
+      </Message>
+    );
   } else if (boards.repos.length === 0 && boards.failed.length > 0 && !boards.fetching) {
     body = (
       <Message styles={styles} text={errorMessage(boards.failed[0].error)}>
@@ -121,6 +185,7 @@ export function BoardSurface({ theme, layout, navigation }: PluginSurfaceProps) 
         compact={layout.compact}
         byColumn={byColumn}
         schedules={schedules}
+        openKey={openCard}
         onOpen={setOpenCard}
         onStartAgent={setStartFor}
         onArchive={archiveKey}
@@ -150,6 +215,7 @@ export function BoardSurface({ theme, layout, navigation }: PluginSurfaceProps) 
           cards={byColumn.get(compactColumn)!}
           schedules={schedules}
           drag={drag}
+          openKey={null}
           onOpen={setOpenCard}
           onStartAgent={setStartFor}
           onArchive={archiveKey}
@@ -159,27 +225,42 @@ export function BoardSurface({ theme, layout, navigation }: PluginSurfaceProps) 
     );
   } else {
     body = (
-      <View style={styles.columns}>
-        {COLUMNS.map((column) => (
-          <Column
-            key={column.id}
-            theme={theme}
-            column={column.id}
-            title={column.title}
-            cards={byColumn.get(column.id)!}
-            schedules={schedules}
-            drag={drag}
-            onOpen={setOpenCard}
-            onStartAgent={setStartFor}
-            onArchive={archiveKey}
-            onClearDone={() => setClearingDone(true)}
-          />
-        ))}
+      <View ref={drag.viewportRef} style={{ flex: 1, minWidth: 0 }} onLayout={(e) => setBoardWidth(e.nativeEvent.layout.width)}>
+        <ScrollView
+          ref={drag.scrollerRef}
+          horizontal
+          // Touch would scroll the board away under a lifted card; a mouse can't.
+          scrollEnabled={layout.platform === "web" || !drag.active}
+          onScroll={(e) => drag.onScroll(e.nativeEvent.contentOffset.x)}
+          scrollEventThrottle={16}
+          style={{ flex: 1 }}
+          contentContainerStyle={styles.columns}
+        >
+          {COLUMNS.map((column) => (
+            <Column
+              key={column.id}
+              theme={theme}
+              column={column.id}
+              title={column.title}
+              width={columnWidth}
+              cards={byColumn.get(column.id)!}
+              schedules={schedules}
+              drag={drag}
+              openKey={openCard}
+              onOpen={setOpenCard}
+              onStartAgent={setStartFor}
+              onArchive={archiveKey}
+              onClearDone={() => setClearingDone(true)}
+            />
+          ))}
+        </ScrollView>
       </View>
     );
   }
 
   const card = boards.cards.find((c) => c.key === openCard);
+  const cardFields = boards.repos.find((r) => r.repo.nameWithOwner === card?.repo.nameWithOwner)?.fields;
+  const updateCard = (patch: CardPatch) => card && cardFields && update.mutate({ card, fields: cardFields, patch });
   const startCard = boards.cards.find((c) => c.key === startFor);
   const agentStarted = (started: BoardCard, agentId: string) => {
     setOpenCard(null);
@@ -187,6 +268,45 @@ export function BoardSurface({ theme, layout, navigation }: PluginSurfaceProps) 
     move.mutate({ card: started, column: "in-progress" });
     navigation?.openAgent({ agentId });
   };
+  const openMenu = menuContent();
+  function menuContent(): { options: MenuOption[]; selected: string[]; multiple?: boolean; onSelect(value: string): void; onClear?(): void } | null {
+    const id = menu.menu?.id;
+    const filterId = FILTER_IDS.find((f) => f === id);
+    if (filterId) {
+      return {
+        options: options[filterId],
+        selected: filters[filterId],
+        multiple: true,
+        onSelect: (value) => toggleFilter(filterId, value),
+        onClear: () => updatePrefs({ filters: { ...filters, [filterId]: [] } }),
+      };
+    }
+    if (id === "sort") {
+      return {
+        options: SORTS.map((s) => ({ value: s.id, label: s.label })),
+        selected: [sort.by],
+        onSelect: (value) => updatePrefs({ sort: { by: value as SortId, reverse: false } }),
+      };
+    }
+    if (id === "board") {
+      return {
+        options: [...projectBoards.map((b) => ({ value: b.id, label: b.title })), { value: LABELS, label: "Kanban labels, no project" }],
+        selected: [boardId ?? LABELS],
+        onSelect: (value) => updatePrefs({ board: value }),
+      };
+    }
+    if (id === "card-labels" && card && cardFields) {
+      const on = card.labels.map((label) => label.name);
+      return {
+        options: cardFields.labels.map(({ name, color }) => ({ value: name, label: name, color: `#${color}` })),
+        selected: on,
+        multiple: true,
+        // One change at a time, so an answer from GitHub never undoes a newer click.
+        onSelect: (value) => !update.isPending && updateCard(on.includes(value) ? { removeLabel: value } : { addLabel: value }),
+      };
+    }
+    return null;
+  }
   // Some repos loaded and some didn't: say which and why, without hiding the rest.
   const skipped = boards.repos.length > 0 ? boards.failed : [];
 
@@ -194,18 +314,22 @@ export function BoardSurface({ theme, layout, navigation }: PluginSurfaceProps) 
     <View ref={drag.rootRef} style={styles.screen}>
       <View style={styles.header}>
         <View style={styles.titleBlock}>
-          <Text style={styles.title} numberOfLines={1}>
-            GitHub issues
-          </Text>
+          <View accessibilityLabel="GitHub issues" style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
+            <GitHubIcon size={layout.compact ? 18 : 20} color={theme.colors.foreground} />
+            <Text style={styles.title} numberOfLines={1}>
+              Issues
+            </Text>
+          </View>
           {boards.repos.length > 0 ? (
             <Text style={styles.muted}>
-              {boards.cards.length} {boards.cards.length === 1 ? "issue" : "issues"} · {boards.repos.length}{" "}
+              {shown.length === boards.cards.length ? shown.length : `${shown.length} of ${boards.cards.length}`}{" "}
+              {boards.cards.length === 1 ? "issue" : "issues"} · {boards.repos.length}{" "}
               {boards.repos.length === 1 ? "repo" : "repos"}
             </Text>
           ) : null}
         </View>
         <View style={styles.spacer} />
-        <ViewToggle theme={theme} view={view} onChange={selectView} />
+        <ViewToggle theme={theme} view={view} onChange={(next) => updatePrefs({ view: next })} />
         <Button
           theme={theme}
           icon="RotateCw"
@@ -215,7 +339,7 @@ export function BoardSurface({ theme, layout, navigation }: PluginSurfaceProps) 
         />
         <Button
           theme={theme}
-          label="New card"
+          label="New issue"
           icon="Plus"
           primary
           disabled={boards.repos.length === 0}
@@ -229,40 +353,39 @@ export function BoardSurface({ theme, layout, navigation }: PluginSurfaceProps) 
         </Text>
       ) : null}
 
-      {body}
+      {boards.repos.length > 0 ? (
+        <FilterBar
+          theme={theme}
+          compact={layout.compact}
+          filters={filters}
+          sort={sort}
+          options={options}
+          board={projectBoards.length > 0 ? (projectBoards.find((b) => b.id === boardId)?.title ?? "Kanban labels") : null}
+          onOpen={menu.open}
+          onReverse={() => updatePrefs({ sort: { ...sort, reverse: !sort.reverse } })}
+          onReset={() => updatePrefs({ filters: NO_FILTERS })}
+        />
+      ) : null}
 
+      <View style={{ flex: 1, minHeight: 0 }}>{body}</View>
 
       {boards.repos.length > 0 ? (
         <NewCardModal
           theme={theme}
           open={creating}
           targets={boards.repos}
+          boardId={boardId ?? null}
+          defaultProjectId={filters.repos.length === 1 ? boards.repos.find((r) => r.repo.nameWithOwner === filters.repos[0])?.project.projectId : undefined}
           onOpenChange={setCreating}
           onCreated={putCard}
           onAgentStarted={agentStarted}
         />
       ) : null}
 
-      {card ? (
-        <CardModal
-          theme={theme}
-          card={card}
-          reference={cardRef(card)}
-          onClose={() => setOpenCard(null)}
-          onMove={(column) => move.mutate({ card, column })}
-          onArchive={() => {
-            setOpenCard(null);
-            archive.mutate(card);
-            toast.show(`Archived ${cardRef(card)}. Reopen it on GitHub to bring it back.`);
-          }}
-          onAgentStarted={(agentId) => agentStarted(card, agentId)}
-        />
-      ) : null}
-
       <Modal title="Clear done cards" open={clearingDone} onOpenChange={setClearingDone}>
         <Modal.Content>
           <Text style={{ color: theme.colors.foreground, fontSize: 14, lineHeight: 20 }}>
-            Hide all {byColumn.get("done")!.length} cards in Done? Each issue gets the kanban:archived label and stays closed as
+            Hide the {byColumn.get("done")!.length} cards shown in Done? Each issue gets the kanban:archived label and stays closed as
             completed. Remove the label on GitHub to bring a card back.
           </Text>
           <View style={{ flexDirection: "row", gap: 8 }}>
@@ -277,10 +400,35 @@ export function BoardSurface({ theme, layout, navigation }: PluginSurfaceProps) 
           theme={theme}
           card={startCard}
           reference={cardRef(startCard)}
+          boardId={boardId ?? null}
           onClose={() => setStartFor(null)}
           onStarted={(agentId) => agentStarted(startCard, agentId)}
         />
       ) : null}
+
+      {card && cardFields ? (
+        <CardDetail
+          theme={theme}
+          compact={layout.compact}
+          card={card}
+          fields={cardFields}
+          board={projectBoards.find((b) => b.id === boardId)?.title ?? null}
+          schedule={schedules.get(card.key)}
+          saving={update.isPending}
+          onClose={() => setOpenCard(null)}
+          onMove={(column) => move.mutate({ card, column })}
+          onUpdate={updateCard}
+          onOpenLabels={(button) => menu.open("card-labels", button)}
+          onStartAgent={() => setStartFor(card.key)}
+          onArchive={() => {
+            setOpenCard(null);
+            archive.mutate(card);
+            toast.show(`Archived ${cardRef(card)}. Reopen it on GitHub to bring it back.`);
+          }}
+        />
+      ) : null}
+
+      {menu.menu && openMenu ? <Menu theme={theme} menu={menu.menu} {...openMenu} onClose={menu.close} /> : null}
 
       <DragOverlay drag={drag}>{(dragged) => <CardTile theme={theme} card={dragged} lifted />}</DragOverlay>
     </View>
@@ -349,9 +497,11 @@ function Column({
   theme,
   column,
   title,
+  width,
   cards,
   schedules,
   drag,
+  openKey,
   compact,
   onOpen,
   onStartAgent,
@@ -361,9 +511,11 @@ function Column({
   theme: Theme;
   column?: ColumnId;
   title?: string;
+  width?: number;
   cards: BoardCard[];
   schedules: Map<string, Schedule>;
   drag: CardDrag;
+  openKey: string | null;
   compact?: boolean;
   onOpen(key: string): void;
   onStartAgent(key: string): void;
@@ -375,15 +527,14 @@ function Column({
     <View
       ref={column ? drag.target(column) : undefined}
       style={{
-        flex: 1,
-        minWidth: 0,
+        ...(width ? { width } : { flex: 1, minWidth: 0 }),
         gap: 8,
         // Always bordered (transparent at rest) so highlighting a drop target doesn't shift the layout.
-        padding: compact ? 0 : 6,
+        padding: compact ? 0 : 8,
         borderRadius: 12,
         borderWidth: compact ? 0 : 1,
         borderColor: dropping ? theme.colors.accent : "transparent",
-        backgroundColor: dropping ? theme.colors.surface1 : "transparent",
+        backgroundColor: dropping ? theme.colors.surface1 : compact ? "transparent" : LANE_COLOR,
       }}
     >
       {column && title ? (
@@ -404,8 +555,9 @@ function Column({
         scrollEnabled={!drag.active}
         contentContainerStyle={{ gap: 8, paddingHorizontal: compact ? 16 : 0, paddingBottom: 16 }}
       >
-        {cards.length === 0 ? (
-          <Text style={{ color: theme.colors.foregroundMuted, fontSize: 13, paddingVertical: 8 }}>No cards</Text>
+        {/* An empty column needs no text: the lane shows it's there. A phone has no lanes. */}
+        {cards.length === 0 && compact ? (
+          <View style={{ height: 96, borderRadius: 10, backgroundColor: LANE_COLOR }} />
         ) : (
           cards.map((card) => (
             <Draggable key={card.key} drag={drag} card={card}>
@@ -413,6 +565,7 @@ function Column({
                 theme={theme}
                 card={card}
                 schedule={schedules.get(card.key)}
+                open={card.key === openKey}
                 onPress={() => !drag.justDropped() && onOpen(card.key)}
                 onStartAgent={() => onStartAgent(card.key)}
                 onArchive={() => onArchive(card.key)}
@@ -432,6 +585,7 @@ function CardTile({
   card,
   schedule,
   lifted,
+  open,
   onPress,
   onLongPress,
   onPressOut,
@@ -443,6 +597,8 @@ function CardTile({
   schedule?: Schedule;
   // The copy that follows the pointer while dragging.
   lifted?: boolean;
+  // Its details are showing.
+  open?: boolean;
   onPress?(): void;
   onLongPress?(): void;
   onPressOut?(): void;
@@ -464,7 +620,7 @@ function CardTile({
         padding: 12,
         borderRadius: 10,
         borderWidth: 1,
-        borderColor: lifted ? theme.colors.accent : theme.colors.border,
+        borderColor: lifted || open ? theme.colors.accent : theme.colors.border,
         backgroundColor: pressed || lifted ? theme.colors.surface2 : theme.colors.surface1,
       })}
     >
@@ -485,18 +641,19 @@ function CardTile({
       <Text style={{ color: theme.colors.foreground, fontSize: 14, lineHeight: 20 }} numberOfLines={3} selectable={false}>
         {card.title}
       </Text>
-      {card.labels.length > 0 || card.assignees.length > 0 ? (
-        <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 6 }}>
-          {card.labels.map((label) => (
-            <LabelPill key={label.name} theme={theme} name={label.name} color={label.color} />
-          ))}
-          {card.assignees.map((login) => (
-            <Text key={login} style={{ color: theme.colors.foregroundMuted, fontSize: 12 }}>
-              @{login}
-            </Text>
-          ))}
-        </View>
-      ) : null}
+      <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", columnGap: 10, rowGap: 6 }}>
+        {card.priority ? <PriorityTag theme={theme} priority={card.priority} /> : null}
+        {card.type ? <TypeTag theme={theme} type={card.type} /> : null}
+        <TaskProgress theme={theme} body={card.body} />
+        {card.labels.map((label) => (
+          <LabelPill key={label.name} theme={theme} name={label.name} color={label.color} />
+        ))}
+        {card.assignees.map((login) => (
+          <Text key={login} style={{ color: theme.colors.foregroundMuted, fontSize: 12 }}>
+            @{login}
+          </Text>
+        ))}
+      </View>
     </Pressable>
   );
 }

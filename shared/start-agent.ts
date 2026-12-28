@@ -1,15 +1,38 @@
-import type { PaseoApi } from "@getpaseo/client";
 import type { Card } from "./board";
 
-type Workspace = Awaited<ReturnType<PaseoApi["workspaces"]["create"]>>;
-type AgentInput = Parameters<Workspace["agents"]["create"]>[0];
-export type AgentConfig = AgentInput["config"];
-export type AgentImages = NonNullable<AgentInput["images"]>;
+export type AgentConfig = { provider: string };
+export type AgentImages = { data: string; mimeType: string }[];
+
+type AgentInput<Config> = {
+  config: Config;
+  prompt: string;
+  images: AgentImages;
+  attachments: {
+    type: "github_issue";
+    mimeType: "application/github-issue";
+    number: number;
+    title: string;
+    url: string;
+    body: string;
+  }[];
+};
+
+// The part of the Paseo API used here, written out on purpose. A GitHub install
+// has no node_modules, so "@getpaseo/client" can't be found, and shared/ may not
+// import the client or server half of the plugin SDK.
+type Workspaces<Workspace, Config> = {
+  create(input: {
+    title: string;
+    source: { kind: "worktree"; cwd: string; projectId: string; action: "branch-off" };
+    firstAgentContext: { prompt: string };
+  }): Promise<Workspace & { agents: { create(input: AgentInput<Config>): Promise<{ id: string }> } }>;
+  archive(workspace: Workspace): Promise<unknown>;
+};
 
 // A fresh worktree per card, so several agents can work the board at once.
 // Runs in the app for "Start agent" and on the daemon for scheduled starts.
-export async function startAgent(
-  paseo: Pick<PaseoApi, "workspaces">,
+export async function startAgent<Workspace, Config extends AgentConfig>(
+  paseo: { workspaces: Workspaces<Workspace, Config> },
   {
     card,
     project,
@@ -19,7 +42,7 @@ export async function startAgent(
   }: {
     card: Card;
     project: { projectId: string; projectRootPath: string };
-    config: AgentConfig;
+    config: Config;
     prompt: string;
     images?: AgentImages;
   },

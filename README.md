@@ -14,28 +14,47 @@ Open **Kanban** in the Paseo sidebar.
 
 This plugin needs:
 
-- Paseo 0.9.2 or later.
+- Paseo 0.22.4 or later.
 - The [GitHub CLI](https://cli.github.com) installed and signed in (`gh auth login`) on the machine running the Paseo daemon.
 - A git project whose remote is on GitHub.
+- Optional, for a GitHub project behind the columns: `gh auth refresh -s project`.
 
 ## How the board maps to GitHub
 
-| Column      | GitHub issue                         |
-| ----------- | ------------------------------------ |
-| To do       | Open, without a kanban label         |
-| In progress | Open, labelled `kanban:in-progress`  |
-| In review   | Open, with an open pull request that closes it, or labelled `kanban:in-review` |
-| Done        | Closed as completed                  |
+The columns follow the **Status** field of one of your GitHub projects (Projects v2):
 
-Drag a card to another column to move it. On touch screens, long-press it first, and on a phone drop it on the column tabs. You can also use the buttons in the card view. Moving a card changes its label, or closes or reopens the issue. You can manage the same board from GitHub, the `gh` CLI, or an agent. The labels are created the first time you move a card.
+| Column      | GitHub issue |
+| ----------- | ------------ |
+| To do       | Open, with any other status, or not in the project yet |
+| In progress | Open, with a status like "In Progress" |
+| In review   | Open, with an open pull request that closes it, or a status like "In Review" |
+| Done        | Closed as completed |
+
+If you have one open project, the board uses it. With more, pick one in the bar above the board. Moving a card sets its Status, and adds the issue to the project if it isn't there yet. To drop cards on **In review**, the Status field needs an "In Review" option.
+
+Without a project, or when you pick **Kanban labels**, the labels `kanban:in-progress` and `kanban:in-review` decide the column.
+
+Drag a card to another column to move it. On touch screens, long-press it first, and on a phone drop it on the column tabs. You can also use the buttons in the card view. Moving a card changes its status or label, or closes or reopens the issue. You can manage the same board from GitHub, the `gh` CLI, or an agent. Columns keep a minimum width; when they don't fit, the board scrolls sideways, also while you drag.
 
 In the card view, **Close issue** closes it as completed and the card moves to Done. **Archive** hides the card. An open issue is closed as "not planned". A done issue stays closed as completed and gets the `kanban:archived` label. Reopen the issue, or remove the label, on GitHub to bring it back.
 
 To clear out Done, use the archive button on a done card or **Clear** in the Done column's heading.
 
-**New card** creates an issue and asks which project it belongs to. Projects that share a GitHub repo appear once. The board refreshes every 5 minutes and when you press refresh.
+**New issue** creates an issue and asks which project it belongs to. Projects that share a GitHub repo appear once. The board refreshes every 5 minutes and when you press refresh.
 
-The toggle in the header switches between the board and a **list view**. The list shows every card on one page, grouped by column, with its repo, labels, assignee and last update. Paseo remembers which view you chose.
+## Filters and sorting
+
+Cards show their priority, type, labels and how far their task list is. The bar above the board filters on repo, type, priority and label, and sorts by priority, last update, creation date or repo, in either direction. Paseo remembers your choices. Done is sorted by last update when you sort by priority.
+
+**Type** is GitHub's issue type. **Priority** is the issue field with that name; its options are ranked in the order they have on GitHub.
+
+## Card view
+
+Click a card to open it. The description is shown as Markdown, and task-list items can be ticked. The column, type, priority and labels are next to it, where you can change them, along with the GitHub project, assignees and dates. If someone changed a task on GitHub in the meantime, the plugin asks you to refresh instead of overwriting it.
+
+## List view
+
+The toggle in the header switches between the board and a **list view**. Priority and type are icons there, in front of the title. The list shows every card on one page, grouped by column, with its repo, labels, assignee and last update. Paseo remembers which view you chose.
 
 ## Starting an agent
 
@@ -64,7 +83,8 @@ After the daemon restarts, a due start waits until the board loads or any agent 
 
 - The board shows up to 500 open issues and the 30 most recently closed ones.
 - Dragging moves a card between columns but not within one, because GitHub issues have no manual order.
-- Cards are sorted by last update.
+- Priority and type only show for repos that have them on GitHub.
+- Only projects you own can be picked, not those of an organization.
 - While a card has an open pull request, it stays in **In review**. Dragging it to another column won't stick until the pull request is merged or closed.
 
 ## Development

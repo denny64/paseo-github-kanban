@@ -25,3 +25,10 @@ export async function gh(args: string[], cwd?: string): Promise<string> {
     throw new Error(message);
   }
 }
+
+export async function graphql<T>(query: string, variables: Record<string, string | number> = {}): Promise<T> {
+  // -F types numbers, but would read a value starting with "@" as a file; strings go through -f.
+  const args = Object.entries(variables).flatMap(([key, value]) => [typeof value === "number" ? "-F" : "-f", `${key}=${value}`]);
+  const { data } = JSON.parse(await gh(["api", "graphql", "-f", `query=${query}`, ...args])) as { data: T };
+  return data;
+}

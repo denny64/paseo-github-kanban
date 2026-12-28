@@ -1,3 +1,4 @@
+import { useEffect, useRef } from "react";
 import { Platform } from "react-native";
 
 // The only DOM this plugin touches. The bundle also runs on iOS and Android,
@@ -6,6 +7,7 @@ export interface WebFile {
   readonly name: string;
   readonly type: string;
 }
+type KeyEvent = { key: string; defaultPrevented: boolean; preventDefault(): void };
 type PasteEvent = { clipboardData: { files: Iterable<WebFile> } | null; preventDefault(): void };
 declare const document: {
   createElement(tag: "input"): {
@@ -18,6 +20,9 @@ declare const document: {
   };
   addEventListener(type: "paste", listener: (event: PasteEvent) => void): void;
   removeEventListener(type: "paste", listener: (event: PasteEvent) => void): void;
+  addEventListener(type: "keydown", listener: (event: KeyEvent) => void): void;
+  removeEventListener(type: "keydown", listener: (event: KeyEvent) => void): void;
+  querySelector(selector: string): unknown;
 };
 declare const FileReader: new () => {
   result: unknown;
@@ -56,4 +61,28 @@ export function onPasteFiles(handler: (files: WebFile[]) => boolean): () => void
   };
   document.addEventListener("paste", listener);
   return () => document.removeEventListener("paste", listener);
+}
+
+// Escape closes the newest listener only: a menu before the card behind it.
+// An open dialog of Paseo's own handles Escape itself.
+const escapes: (() => void)[] = [];
+function handleEscape(event: KeyEvent) {
+  if (event.key !== "Escape" || event.defaultPrevented || document.querySelector('[role="dialog"], [aria-modal="true"]')) return;
+  event.preventDefault();
+  escapes.at(-1)?.();
+}
+
+export function useEscape(handler: () => void, active = true) {
+  const latest = useRef(handler);
+  latest.current = handler;
+  useEffect(() => {
+    if (!isWeb || !active) return;
+    const listener = () => latest.current();
+    if (escapes.length === 0) document.addEventListener("keydown", handleEscape);
+    escapes.push(listener);
+    return () => {
+      escapes.splice(escapes.indexOf(listener), 1);
+      if (escapes.length === 0) document.removeEventListener("keydown", handleEscape);
+    };
+  }, [active]);
 }

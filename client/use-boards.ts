@@ -6,16 +6,23 @@ import {
   archiveCardRpc,
   cancelScheduleRpc,
   type Card,
+  type CardPatch,
   type ColumnId,
   createScheduleRpc,
+  type Fields,
+  listBoardsRpc,
   listSchedulesRpc,
   loadBoardRpc,
   moveCardRpc,
   type Repo,
   type Schedule,
+  updateCardRpc,
 } from "../shared/board";
+import { setTask } from "../shared/tasks";
 
-type Board = { repo: Repo; cards: Card[] };
+type Board = { repo: Repo; fields: Fields; cards: Card[] };
+
+export type BoardRepo = { project: PaseoProject; repo: Repo; fields: Fields };
 
 // A card plus where it lives, so one view can mix repos.
 export type BoardCard = Card & { key: string; repo: Repo; project: PaseoProject };
@@ -24,7 +31,13 @@ export function boardCard(card: Card, repo: Repo, project: PaseoProject): BoardC
   return { ...card, key: `${repo.nameWithOwner}#${card.number}`, repo, project };
 }
 
-const boardKey = (project: PaseoProject) => ["board", project.projectRootPath];
+const boardKey = (project: PaseoProject, boardId: string | null) => ["board", project.projectRootPath, boardId];
+
+// Your open GitHub projects, one of which can decide the columns.
+export function useGitHubBoards() {
+  const listBoards = useRpc(listBoardsRpc);
+  return useQuery({ queryKey: ["github-boards"], queryFn: () => listBoards({}), staleTime: 600_000, retry: 1 });
+}
 
 export const repoName = (card: BoardCard) => card.repo.nameWithOwner.split("/")[1];
 
@@ -35,30 +48,31 @@ export function cardRef(card: BoardCard): string {
 }
 
 // One query per project, shared with the single-project view's cache.
-export function useBoards(projects: readonly PaseoProject[], refetchInterval: number) {
+// Waits while `boardId` is undefined: the GitHub project to use isn't known yet.
+export function useBoards(projects: readonly PaseoProject[], boardId: string | null | undefined, refetchInterval: number) {
   const loadBoard = useRpc(loadBoardRpc);
   const queries = useQueries({
     queries: projects.map((project) => ({
-      queryKey: boardKey(project),
-      queryFn: () => loadBoard({ cwd: project.projectRootPath }),
+      queryKey: boardKey(project, boardId ?? null),
+      queryFn: () => loadBoard({ cwd: project.projectRootPath, boardId: boardId ?? null }),
+      enabled: boardId !== undefined,
       refetchInterval,
       staleTime: 30_000,
     })),
   });
 
   const cards: BoardCard[] = [];
-  const repos: { project: PaseoProject; repo: Repo }[] = [];
+  const repos: BoardRepo[] = [];
   const failed: { project: PaseoProject; error: unknown }[] = [];
   queries.forEach((query, index) => {
     const project = projects[index];
     if (query.error) failed.push({ project, error: query.error });
     // Two checkouts of the same repo would show every card twice; keep the first.
     if (!query.data || repos.some((r) => r.repo.nameWithOwner === query.data.repo.nameWithOwner)) return;
-    const { repo } = query.data;
-    repos.push({ project, repo });
+    const { repo, fields } = query.data;
+    repos.push({ project, repo, fields });
     for (const card of query.data.cards) cards.push(boardCard(card, repo, project));
   });
-  cards.sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
 
   return {
     cards,
@@ -71,10 +85,10 @@ export function useBoards(projects: readonly PaseoProject[], refetchInterval: nu
   };
 }
 
-export function usePutCard() {
+export function usePutCard(boardId: string | null) {
   const queryClient = useQueryClient();
   return (project: PaseoProject, card: Card) =>
-    queryClient.setQueryData<Board>(boardKey(project), (board) =>
+    queryClient.setQueryData<Board>(boardKey(project, boardId), (board) =>
       board && {
         ...board,
         cards: board.cards.some((c) => c.number === card.number)
@@ -84,35 +98,66 @@ export function usePutCard() {
     );
 }
 
-export function useMoveCard(onError: (error: unknown) => void) {
+// Shows a change right away, then replaces it with what GitHub made of it.
+function useCardMutation<Input extends { card: BoardCard }>(
+  boardId: string | null,
+  options: { send(input: Input): Promise<Card>; apply(card: Card, input: Input): Card; onError(error: unknown): void },
+) {
   const queryClient = useQueryClient();
-  const moveCard = useRpc(moveCardRpc);
-  const putCard = usePutCard();
+  const putCard = usePutCard(boardId);
   return useMutation({
-    mutationFn: ({ card, column }: { card: BoardCard; column: ColumnId }) =>
-      moveCard({ repo: card.repo.nameWithOwner, number: card.number, column }),
-    onMutate: async ({ card, column }) => {
-      const { key: _key, repo: _repo, project, ...data } = card;
-      await queryClient.cancelQueries({ queryKey: boardKey(project) });
-      const previous = queryClient.getQueryData<Board>(boardKey(project));
-      putCard(project, { ...data, column });
-      return { previous };
+    mutationFn: options.send,
+    onMutate: async (input: Input) => {
+      const { key: _key, repo: _repo, project, ...data } = input.card;
+      await queryClient.cancelQueries({ queryKey: boardKey(project, boardId) });
+      putCard(project, options.apply(data, input));
+      return { previous: data };
     },
     onError: (error, { card }, context) => {
-      queryClient.setQueryData(boardKey(card.project), context?.previous);
-      onError(error);
+      if (context) putCard(card.project, context.previous);
+      options.onError(error);
     },
     onSuccess: (updated, { card }) => putCard(card.project, updated),
   });
 }
 
-export function useArchiveCard(onError: (error: unknown) => void) {
+export function useMoveCard(boardId: string | null, onError: (error: unknown) => void) {
+  const moveCard = useRpc(moveCardRpc);
+  return useCardMutation<{ card: BoardCard; column: ColumnId }>(boardId, {
+    send: ({ card, column }) => moveCard({ repo: card.repo.nameWithOwner, boardId, number: card.number, column }),
+    apply: (card, { column }) => ({ ...card, column }),
+    onError,
+  });
+}
+
+export function useUpdateCard(boardId: string | null, onError: (error: unknown) => void) {
+  const updateCard = useRpc(updateCardRpc);
+  return useCardMutation<{ card: BoardCard; fields: Fields; patch: CardPatch }>(boardId, {
+    send: ({ card, patch }) => updateCard({ repo: card.repo.nameWithOwner, boardId, number: card.number, ...patch }),
+    apply: (card, { fields, patch }) => {
+      const next = { ...card };
+      if (patch.type !== undefined) next.type = fields.types.find((t) => t.name === patch.type) ?? null;
+      if (patch.priority !== undefined) {
+        const rank = fields.priorities.findIndex((p) => p.name === patch.priority);
+        next.priority = rank < 0 ? null : { ...fields.priorities[rank], rank };
+      }
+      const added = fields.labels.find((label) => label.name === patch.addLabel);
+      if (added) next.labels = [...next.labels, added];
+      if (patch.removeLabel) next.labels = next.labels.filter((label) => label.name !== patch.removeLabel);
+      if (patch.task) next.body = setTask(next.body, patch.task.line, patch.task.text, patch.task.checked) ?? next.body;
+      return next;
+    },
+    onError,
+  });
+}
+
+export function useArchiveCard(boardId: string | null, onError: (error: unknown) => void) {
   const queryClient = useQueryClient();
   const archiveCard = useRpc(archiveCardRpc);
   return useMutation({
     mutationFn: (card: BoardCard) => archiveCard({ repo: card.repo.nameWithOwner, number: card.number }),
     onMutate: async (card) => {
-      const key = boardKey(card.project);
+      const key = boardKey(card.project, boardId);
       await queryClient.cancelQueries({ queryKey: key });
       const previous = queryClient.getQueryData<Board>(key);
       queryClient.setQueryData<Board>(key, (board) =>
@@ -121,7 +166,7 @@ export function useArchiveCard(onError: (error: unknown) => void) {
       return { previous };
     },
     onError: (error, card, context) => {
-      queryClient.setQueryData(boardKey(card.project), context?.previous);
+      queryClient.setQueryData(boardKey(card.project, boardId), context?.previous);
       onError(error);
     },
   });

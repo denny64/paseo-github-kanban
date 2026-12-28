@@ -5,6 +5,13 @@ export { COLUMNS, type ColumnId } from "./columns";
 
 export const columnIdSchema = z.enum(["todo", "in-progress", "in-review", "done"]);
 
+// A GitHub issue type, or an option of the Priority issue field. `color` is GitHub's name for it ("RED").
+const optionSchema = z.object({ name: z.string(), color: z.string() });
+export type Option = z.infer<typeof optionSchema>;
+
+// The GitHub project whose Status decides the columns; null uses kanban labels.
+const boardId = z.string().nullable();
+
 export const cardSchema = z.object({
   number: z.number().int().positive(),
   title: z.string(),
@@ -14,6 +21,10 @@ export const cardSchema = z.object({
   // Non-kanban labels only; the kanban labels are expressed by `column`.
   labels: z.array(z.object({ name: z.string(), color: z.string() })),
   assignees: z.array(z.string()),
+  type: optionSchema.nullable(),
+  // `rank` is the option's place in the Priority field, highest first.
+  priority: optionSchema.extend({ rank: z.number() }).nullable(),
+  createdAt: z.string(),
   updatedAt: z.string(),
 });
 export type Card = z.infer<typeof cardSchema>;
@@ -21,19 +32,36 @@ export type Card = z.infer<typeof cardSchema>;
 export const repoSchema = z.object({ nameWithOwner: z.string(), url: z.string() });
 export type Repo = z.infer<typeof repoSchema>;
 
+// What this repo offers to pick from.
+const fieldsSchema = z.object({
+  types: z.array(optionSchema),
+  priorities: z.array(optionSchema),
+  labels: z.array(z.object({ name: z.string(), color: z.string() })),
+});
+export type Fields = z.infer<typeof fieldsSchema>;
+
+export const listBoardsRpc = defineRpc({
+  name: "boards.list",
+  input: z.object({}),
+  output: z.object({ boards: z.array(z.object({ id: z.string(), title: z.string() })) }),
+});
+
 export const loadBoardRpc = defineRpc({
   name: "board.load",
   // Absolute path of the Paseo project checkout; its GitHub remote is the board.
-  input: z.object({ cwd: z.string() }),
-  output: z.object({ repo: repoSchema, cards: z.array(cardSchema) }),
+  input: z.object({ cwd: z.string(), boardId }),
+  output: z.object({ repo: repoSchema, fields: fieldsSchema, cards: z.array(cardSchema) }),
 });
 
 export const createCardRpc = defineRpc({
   name: "card.create",
   input: z.object({
     repo: z.string(),
+    boardId,
     title: z.string().trim().min(1),
     body: z.string(),
+    type: z.string().nullable(),
+    priority: z.string().nullable(),
   }),
   output: cardSchema,
 });
@@ -42,11 +70,30 @@ export const moveCardRpc = defineRpc({
   name: "card.move",
   input: z.object({
     repo: z.string(),
+    boardId,
     number: z.number().int().positive(),
     column: columnIdSchema,
   }),
   output: cardSchema,
 });
+
+// Only the keys that are present change; null clears a type or priority.
+export const updateCardRpc = defineRpc({
+  name: "card.update",
+  input: z.object({
+    repo: z.string(),
+    boardId,
+    number: z.number().int().positive(),
+    type: z.string().nullable().optional(),
+    priority: z.string().nullable().optional(),
+    addLabel: z.string().optional(),
+    removeLabel: z.string().optional(),
+    // Tick or untick one task-list item, found by its line and text.
+    task: z.object({ line: z.number().int().nonnegative(), text: z.string(), checked: z.boolean() }).optional(),
+  }),
+  output: cardSchema,
+});
+export type CardPatch = Omit<z.infer<(typeof updateCardRpc)["input"]>, "repo" | "boardId" | "number">;
 
 // Hide a card: an open issue is closed as "not planned"; a done one gets the
 // kanban:archived label so its completed status stays. Both are hidden.
@@ -77,6 +124,7 @@ export const createScheduleRpc = defineRpc({
     project: z.object({ projectId: z.string(), projectRootPath: z.string() }),
     config: z.looseObject({ provider: z.string() }),
     prompt: z.string(),
+    boardId,
   }),
   output: scheduleSchema,
 });
@@ -103,5 +151,18 @@ export const boardSettings = defineSettings({
     // Last thinking level picked for a model that offers them.
     thinking: z.string().nullable().default(null),
     view: z.enum(["board", "list"]).default("board"),
+    sort: z
+      .object({ by: z.enum(["priority", "updated", "created", "repo"]), reverse: z.boolean() })
+      .default({ by: "priority", reverse: false }),
+    filters: z
+      .object({
+        repos: z.array(z.string()),
+        types: z.array(z.string()),
+        priorities: z.array(z.string()),
+        labels: z.array(z.string()),
+      })
+      .default({ repos: [], types: [], priorities: [], labels: [] }),
+    // A GitHub project id, "labels" for no project, or null to use your only open project.
+    board: z.string().nullable().default(null),
   }),
 });

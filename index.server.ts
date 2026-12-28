@@ -1,5 +1,5 @@
 import type { PluginServerContext } from "@getpaseo/plugin/server";
-import { archiveCard, createCard, loadBoard, moveCard } from "./server/board";
+import { archiveCard, createCard, listBoards, loadBoard, moveCard, updateCard } from "./server/board";
 import { cancelSchedule, createSchedule, listSchedules, rememberPaseo, runDueSchedules } from "./server/schedules";
 import {
   archiveCardRpc,
@@ -7,9 +7,11 @@ import {
   cancelScheduleRpc,
   createCardRpc,
   createScheduleRpc,
+  listBoardsRpc,
   listSchedulesRpc,
   loadBoardRpc,
   moveCardRpc,
+  updateCardRpc,
 } from "./shared/board";
 
 export default function contribute(server: PluginServerContext) {
@@ -18,7 +20,9 @@ export default function contribute(server: PluginServerContext) {
     rememberPaseo(context);
     return loadBoard(input);
   });
+  server.handle(listBoardsRpc, listBoards);
   server.handle(createCardRpc, createCard);
+  server.handle(updateCardRpc, updateCard);
   server.handle(moveCardRpc, moveCard);
   server.handle(archiveCardRpc, archiveCard);
   server.handle(createScheduleRpc, createSchedule);

@@ -5,17 +5,19 @@ import { useMutation } from "@tanstack/react-query";
 import { useState } from "react";
 import { Text, View } from "react-native";
 import { SettingsCard, SettingsSelect } from "@getpaseo/plugin/client/ui";
-import { type Card, createCardRpc, type Repo } from "../shared/board";
+import { type Card, createCardRpc } from "../shared/board";
 import { startAgent } from "../shared/start-agent";
-import { AgentPicker, agentPrompt, useAgentPicker } from "./card-modal";
+import { AgentPicker, agentPrompt, useAgentPicker } from "./start-agent-modal";
 import { Button, errorMessage, inputStyle, type Theme } from "./controls";
 import { ImageAttachments, useImages } from "./images";
-import { type BoardCard, boardCard } from "./use-boards";
+import { OptionSelect } from "./card-detail";
+import { type BoardCard, boardCard, type BoardRepo } from "./use-boards";
 
 export function NewCardModal({
   theme,
   open,
   targets,
+  boardId,
   defaultProjectId,
   onOpenChange,
   onCreated,
@@ -24,7 +26,8 @@ export function NewCardModal({
   theme: Theme;
   open: boolean;
   // Repos the new issue can go to: one on a project board, all of them on "All projects".
-  targets: { project: PaseoProject; repo: Repo }[];
+  targets: BoardRepo[];
+  boardId: string | null;
   defaultProjectId?: string;
   onOpenChange(open: boolean): void;
   onCreated(project: PaseoProject, card: Card): void;
@@ -35,15 +38,20 @@ export function NewCardModal({
   const createCard = useRpc(createCardRpc);
   const [title, setTitle] = useState("");
   const [body, setBody] = useState("");
+  const [type, setType] = useState<string | null>(null);
+  const [priority, setPriority] = useState<string | null>(null);
   const [picked, setPicked] = useState<string | null>(null);
   const target =
     targets.find((t) => t.project.projectId === (picked ?? defaultProjectId)) ?? targets[0];
   const repo = target.repo.nameWithOwner;
+  // A choice made for one repo may not exist in the next.
+  const has = (options: { name: string }[], name: string | null) => (options.some((o) => o.name === name) ? name : null);
+  const fields = { type: has(target.fields.types, type), priority: has(target.fields.priorities, priority) };
   const picker = useAgentPicker(target.project.projectRootPath);
   const images = useImages(open, toast.error);
   const create = useMutation({
     mutationFn: async (withAgent: boolean) => {
-      const card = boardCard(await createCard({ repo, title, body }), target.repo, target.project);
+      const card = boardCard(await createCard({ repo, boardId, title, body, ...fields }), target.repo, target.project);
       onCreated(target.project, card);
       setTitle("");
       setBody("");
@@ -66,24 +74,38 @@ export function NewCardModal({
       images.clear();
       onOpenChange(false);
     },
-    onError: (error) => toast.error(`Couldn't create the card: ${errorMessage(error)}`),
+    onError: (error) => toast.error(`Couldn't create the issue: ${errorMessage(error)}`),
   });
   const submit = (withAgent: boolean) => title.trim() && !create.isPending && create.mutate(withAgent);
 
   return (
-    <Modal title="New card" open={open} onOpenChange={onOpenChange}>
+    <Modal title="New issue" open={open} onOpenChange={onOpenChange}>
       <Modal.Content>
-        {targets.length > 1 ? (
+        {targets.length > 1 || target.fields.types.length > 0 || target.fields.priorities.length > 0 ? (
           <SettingsCard>
-            <SettingsSelect
-              label="Project"
-              value={target.project.projectId}
-              options={targets.map((t) => ({ label: t.project.projectDisplayName, value: t.project.projectId }))}
-              onValueChange={setPicked}
+            {targets.length > 1 ? (
+              <SettingsSelect
+                label="Project"
+                value={target.project.projectId}
+                options={targets.map((t) => ({ label: t.project.projectDisplayName, value: t.project.projectId }))}
+                onValueChange={setPicked}
+              />
+            ) : null}
+            <OptionSelect
+              label="Type"
+              options={target.fields.types}
+              value={fields.type ? { name: fields.type } : null}
+              onChange={setType}
+            />
+            <OptionSelect
+              label="Priority"
+              options={target.fields.priorities}
+              value={fields.priority ? { name: fields.priority } : null}
+              onChange={setPriority}
             />
           </SettingsCard>
         ) : null}
-        <Text style={{ color: theme.colors.foregroundMuted, fontSize: 13 }}>Creates an issue in {repo}.</Text>
+        <Text style={{ color: theme.colors.foregroundMuted, fontSize: 13 }}>In {repo}</Text>
         <TextInput
           accessibilityLabel="Title"
           value={title}
@@ -108,7 +130,7 @@ export function NewCardModal({
         <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
           <Button
             theme={theme}
-            label={create.isPending && !create.variables ? "Creating…" : "Create card"}
+            label={create.isPending && !create.variables ? "Creating…" : "Create issue"}
             icon="Plus"
             primary
             disabled={!title.trim() || create.isPending}

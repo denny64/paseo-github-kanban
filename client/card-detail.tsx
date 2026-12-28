@@ -1,0 +1,235 @@
+import { ScrollView } from "@getpaseo/plugin/client/react-native";
+import { ExternalLink, SettingsCard, SettingsSelect } from "@getpaseo/plugin/client/ui";
+import { type ReactNode, useRef, useState } from "react";
+import { Pressable, Text, View } from "react-native";
+import { type CardPatch, COLUMNS, type ColumnId, type Fields, type Option, type Schedule } from "../shared/board";
+import { timeAgo } from "../shared/time";
+import { Button, IconButton, LabelPill, RepoTag, ScheduleBadge, TaskProgress, type Theme } from "./controls";
+import { IssueBody } from "./issue-body";
+import { type BoardCard, repoName } from "./use-boards";
+import { useEscape } from "./web";
+
+const NONE = "none";
+const FILL = { position: "absolute", top: 0, right: 0, bottom: 0, left: 0 } as const;
+
+// From this width the fields get their own column beside the description.
+const TWO_COLUMNS = 760;
+
+// An issue over the board: wide on a desktop, the whole surface on a phone.
+// Drawn by the plugin because Paseo's own dialog is too narrow to read in.
+export function CardDetail({
+  theme,
+  compact,
+  card,
+  fields,
+  board,
+  schedule,
+  saving,
+  onClose,
+  onMove,
+  onUpdate,
+  onOpenLabels,
+  onStartAgent,
+  onArchive,
+}: {
+  theme: Theme;
+  compact: boolean;
+  card: BoardCard;
+  fields: Fields;
+  // Name of the GitHub project behind the columns, if one is used.
+  board: string | null;
+  schedule?: Schedule;
+  // A change is on its way to GitHub.
+  saving: boolean;
+  onClose(): void;
+  onMove(column: ColumnId): void;
+  onUpdate(patch: CardPatch): void;
+  onOpenLabels(button: View | null): void;
+  onStartAgent(): void;
+  onArchive(): void;
+}) {
+  useEscape(onClose);
+  const [width, setWidth] = useState(0);
+  const labelsRef = useRef<View>(null);
+  const wide = width >= TWO_COLUMNS;
+  const padding = compact ? 16 : 32;
+  const done = card.column === "done";
+  const text = { color: theme.colors.foreground, fontSize: 13 };
+
+  const title = (
+    <Text style={{ color: theme.colors.foreground, fontSize: compact ? 21 : 25, fontWeight: "700", lineHeight: compact ? 28 : 33 }} selectable>
+      {card.title}
+    </Text>
+  );
+  const body = <IssueBody theme={theme} body={card.body} disabled={saving} onToggle={(task) => onUpdate({ task })} />;
+  const details = (
+    <>
+      <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
+        {!done ? <Button theme={theme} label="Start agent" icon="Play" primary onPress={onStartAgent} /> : null}
+        {!done ? <Button theme={theme} label="Close issue" icon="CircleCheck" onPress={() => onMove("done")} /> : null}
+        <Button theme={theme} label="Archive" icon="Archive" onPress={onArchive} />
+      </View>
+      {schedule ? <ScheduleBadge theme={theme} schedule={schedule} long /> : null}
+
+      <SettingsCard>
+        <SettingsSelect
+          label="Status"
+          value={card.column}
+          options={COLUMNS.map((column) => ({ value: column.id, label: column.title }))}
+          onValueChange={(column) => column !== card.column && onMove(column)}
+        />
+        <OptionSelect
+          label="Priority"
+          options={fields.priorities}
+          value={card.priority}
+          disabled={saving}
+          onChange={(priority) => onUpdate({ priority })}
+        />
+        <OptionSelect label="Type" options={fields.types} value={card.type} disabled={saving} onChange={(type) => onUpdate({ type })} />
+      </SettingsCard>
+
+      <Field theme={theme} label="Labels">
+        <View ref={labelsRef} style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 6 }}>
+          {card.labels.map((label) => (
+            <LabelPill key={label.name} theme={theme} name={label.name} color={label.color} />
+          ))}
+          <IconButton
+            theme={theme}
+            icon="Plus"
+            label={card.labels.length === 0 ? "Add" : undefined}
+            accessibilityLabel="Change labels"
+            onPress={() => onOpenLabels(labelsRef.current)}
+          />
+        </View>
+      </Field>
+      <Field theme={theme} label="Repo">
+        <View style={{ flexDirection: "row" }}>
+          <RepoTag theme={theme} name={repoName(card)} />
+        </View>
+      </Field>
+      {board ? (
+        <Field theme={theme} label="Project">
+          <Text style={text}>{board}</Text>
+        </Field>
+      ) : null}
+      {card.assignees.length > 0 ? (
+        <Field theme={theme} label="Assignees">
+          <Text style={text}>{card.assignees.map((login) => `@${login}`).join(", ")}</Text>
+        </Field>
+      ) : null}
+      <Field theme={theme} label="Updated">
+        <Text style={text}>{ago(card.updatedAt)}</Text>
+      </Field>
+      <Field theme={theme} label="Created">
+        <Text style={text}>{ago(card.createdAt)}</Text>
+      </Field>
+      <Text style={{ color: theme.colors.foregroundMuted, fontSize: 12, lineHeight: 17 }}>
+        {done
+          ? "Archive hides this card with the kanban:archived label; the issue stays closed as completed."
+          : "Archive closes the issue as not planned and hides it. Reopen it on GitHub to bring it back."}
+      </Text>
+    </>
+  );
+
+  return (
+    <View style={{ ...FILL, zIndex: 10, alignItems: "center", justifyContent: "center", padding: compact ? 0 : 24 }}>
+      <Pressable accessibilityLabel="Close the issue" onPress={onClose} style={{ ...FILL, backgroundColor: "rgba(0, 0, 0, 0.45)" }} />
+      <View
+        accessibilityLabel={`Issue ${card.number}`}
+        onLayout={(e) => setWidth(e.nativeEvent.layout.width)}
+        style={{
+          width: "100%",
+          maxWidth: 1120,
+          height: "100%",
+          overflow: "hidden",
+          borderRadius: compact ? 0 : 14,
+          borderWidth: compact ? 0 : 1,
+          borderColor: theme.colors.border,
+          backgroundColor: theme.colors.surface0,
+        }}
+      >
+        <View
+          style={{
+            flexDirection: "row",
+            alignItems: "center",
+            gap: 10,
+            paddingHorizontal: padding,
+            paddingVertical: 12,
+            borderBottomWidth: 1,
+            borderBottomColor: theme.colors.border,
+          }}
+        >
+          <Text style={{ color: theme.colors.foregroundMuted, fontSize: 13 }}>#{card.number}</Text>
+          <RepoTag theme={theme} name={repoName(card)} />
+          <TaskProgress theme={theme} body={card.body} />
+          <View style={{ flex: 1 }} />
+          <ExternalLink href={card.url}>Open on GitHub</ExternalLink>
+          <IconButton theme={theme} icon="X" accessibilityLabel="Close" onPress={onClose} />
+        </View>
+        {wide ? (
+          <View style={{ flex: 1, minHeight: 0, flexDirection: "row" }}>
+            <ScrollView key={card.key} style={{ flex: 1 }} contentContainerStyle={{ gap: 20, padding, paddingBottom: 48 }}>
+              {title}
+              {body}
+            </ScrollView>
+            <ScrollView
+              style={{ flexGrow: 0, flexShrink: 0, width: 320, borderLeftWidth: 1, borderLeftColor: theme.colors.border }}
+              contentContainerStyle={{ gap: 16, padding: 20 }}
+            >
+              {details}
+            </ScrollView>
+          </View>
+        ) : (
+          <ScrollView key={card.key} style={{ flex: 1 }} contentContainerStyle={{ gap: 16, padding, paddingBottom: 48 }}>
+            {title}
+            {details}
+            <View style={{ height: 1, backgroundColor: theme.colors.border }} />
+            {body}
+          </ScrollView>
+        )}
+      </View>
+    </View>
+  );
+}
+
+function ago(iso: string): string {
+  const age = timeAgo(iso);
+  if (age === "now") return "Just now";
+  // Older dates come back as a date, not an age.
+  return /^\d+[mhd]$/.test(age) ? `${age} ago` : age;
+}
+
+function Field({ theme, label, children }: { theme: Theme; label: string; children: ReactNode }) {
+  return (
+    <View style={{ flexDirection: "row", alignItems: "flex-start", gap: 12 }}>
+      <Text style={{ width: 72, paddingVertical: 2, color: theme.colors.foregroundMuted, fontSize: 13 }}>{label}</Text>
+      <View style={{ flex: 1, minWidth: 0, paddingVertical: 2 }}>{children}</View>
+    </View>
+  );
+}
+
+// A type or priority. Hidden when the repo has none to choose from.
+export function OptionSelect({
+  label,
+  options,
+  value,
+  disabled,
+  onChange,
+}: {
+  label: string;
+  options: readonly Option[];
+  value: { name: string } | null;
+  disabled?: boolean;
+  onChange(name: string | null): void;
+}) {
+  if (options.length === 0) return null;
+  return (
+    <SettingsSelect
+      label={label}
+      value={value?.name ?? NONE}
+      options={[{ value: NONE, label: "None" }, ...options.map(({ name }) => ({ value: name, label: name }))]}
+      disabled={disabled}
+      onValueChange={(name) => name !== (value?.name ?? NONE) && onChange(name === NONE ? null : name)}
+    />
+  );
+}
