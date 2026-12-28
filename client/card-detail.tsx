@@ -7,7 +7,8 @@ import { type CardPatch, COLUMNS, type ColumnId, type Fields, type Option, type 
 import { timeAgo } from "../shared/time";
 import { Button, IconButton, inputStyle, LabelPill, RepoTag, ScheduleBadge, TaskProgress, type Theme } from "./controls";
 import { IssueBody } from "./issue-body";
-import { PullRequests } from "./pull-request";
+import { IssueChats, useIssueChats } from "./issue-chats";
+import { PullRequests, usePulls } from "./pull-request";
 import { type AgentGoal, useAgentComposer } from "./start-agent";
 import { type BoardCard, repoName } from "./use-boards";
 import { isWeb, useEscape } from "./web";
@@ -35,6 +36,7 @@ export function CardDetail({
   onUpdate,
   onOpenLabels,
   onAgentStarted,
+  onOpenAgent,
   onArchive,
 }: {
   theme: Theme;
@@ -55,6 +57,7 @@ export function CardDetail({
   onUpdate(patch: CardPatch, onSaved?: () => void): void;
   onOpenLabels(button: View | null): void;
   onAgentStarted(agentId: string, goal: AgentGoal): void;
+  onOpenAgent(agentId: string): void;
   onArchive(): void;
 }) {
   const toast = useToast();
@@ -68,6 +71,10 @@ export function CardDetail({
   const done = card.column === "done";
   const rootRef = useRef<View>(null);
   const agent = useAgentComposer({ theme, compact, card, boardId, rootRef, startOpen: startAgent, hidden: !!draft, onStarted: onAgentStarted });
+  const chats = useIssueChats(card, usePulls(card).data?.pulls.map((pull) => pull.branch) ?? []);
+  const [newChat, setNewChat] = useState(false);
+  // Never swaps out a message you're typing.
+  const showChats = chats.length > 0 && !newChat && !agent.typed;
   const changed = !!draft && (draft.title.trim() !== draft.from.title || draft.body !== plainLines(draft.from.body));
   const stopEditing = () => {
     setDraft(null);
@@ -92,6 +99,15 @@ export function CardDetail({
     );
   const text = { color: theme.colors.foreground, fontSize: 13 };
 
+  const startNewChat = () => {
+    setNewChat(true);
+    agent.open();
+  };
+  const chatArea = showChats ? (
+    draft ? null : <IssueChats theme={theme} chats={chats} onOpen={onOpenAgent} onNew={done ? undefined : startNewChat} />
+  ) : done ? null : (
+    agent.field
+  );
   const pulls = <PullRequests theme={theme} card={card} padding={wide ? 12 : 0} />;
   const title = (
     <Text style={{ color: theme.colors.foreground, fontSize: compact ? 21 : 25, fontWeight: "700", lineHeight: compact ? 28 : 33 }} selectable>
@@ -154,8 +170,8 @@ export function CardDetail({
           <Button theme={theme} label="Archive" icon="Archive" onPress={onArchive} />
         </View>
       ) : null}
-      {/* On an open issue the chat field shows it. */}
-      {done && schedule ? <ScheduleBadge theme={theme} schedule={schedule} long /> : null}
+      {/* Otherwise the chat field shows it. */}
+      {(done || showChats) && schedule ? <ScheduleBadge theme={theme} schedule={schedule} long /> : null}
 
       <SettingsCard>
         <SettingsSelect
@@ -275,7 +291,7 @@ export function CardDetail({
                 )}
               </ScrollView>
               {draft ? null : pulls}
-              {done ? null : agent.field}
+              {chatArea}
             </View>
             <ScrollView
               style={{ flexGrow: 0, flexShrink: 0, width: 320, borderLeftWidth: 1, borderLeftColor: theme.colors.border }}
@@ -298,7 +314,7 @@ export function CardDetail({
                 </>
               )}
             </ScrollView>
-            {done ? null : agent.field}
+            {chatArea}
           </KeyboardAvoidingView>
         )}
       </View>

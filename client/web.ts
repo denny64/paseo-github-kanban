@@ -86,3 +86,17 @@ export function useEscape(handler: () => void, active = true) {
     };
   }, [active]);
 }
+
+declare const performance: { now(): number; getEntriesByType(type: "navigation"): { name: string }[] };
+declare const URL: new (url: string) => { pathname: string };
+
+// Whether Paseo was just opened at its start page, rather than at a link to a
+// chat. True once per page load: a plugin update runs this code again, and must
+// not take you away from what you're doing.
+export function openedAtHome(): boolean {
+  const page = globalThis as { kanbanStarted?: boolean };
+  if (!isWeb || page.kanbanStarted) return false;
+  page.kanbanStarted = true;
+  const opened = performance.getEntriesByType("navigation")[0];
+  return !!opened && new URL(opened.name).pathname === "/" && performance.now() < 20_000;
+}

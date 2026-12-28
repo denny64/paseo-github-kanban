@@ -30,14 +30,18 @@ function checkColor(theme: Theme, state: CheckState | "none"): string {
 // Still changing on GitHub's side, so worth asking again soon.
 const unsettled = (pull: Pull) => !pull.merged && (pull.mergeable === "UNKNOWN" || pull.checks.some((check) => check.state === "running"));
 
-// The pull requests that close this issue: their checks, the changes and merging.
-export function PullRequests({ theme, card, padding = 0 }: { theme: Theme; card: BoardCard; padding?: number }) {
+export function usePulls(card: BoardCard) {
   const listPulls = useRpc(listPullsRpc);
-  const query = useQuery({
+  return useQuery({
     queryKey: ["pulls", card.key],
     queryFn: () => listPulls({ repo: card.repo.nameWithOwner, number: card.number }),
     refetchInterval: (query) => (query.state.data?.pulls.some(unsettled) ? 10_000 : 60_000),
   });
+}
+
+// The pull requests that close this issue: their checks, the changes and merging.
+export function PullRequests({ theme, card, padding = 0 }: { theme: Theme; card: BoardCard; padding?: number }) {
+  const query = usePulls(card);
   if (query.isError && !query.data) {
     return <Text style={{ color: theme.colors.statusDanger, fontSize: 13 }}>Couldn't load the pull requests: {errorMessage(query.error)}</Text>;
   }

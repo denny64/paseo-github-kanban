@@ -16,6 +16,7 @@ type RawPull = {
   deletions: number;
   changedFiles: number;
   baseRefName: string;
+  headRefName: string;
   headRefOid: string;
   repository: { viewerPermission: string | null; viewerDefaultMergeMethod: "MERGE" | "SQUASH" | "REBASE" };
   commits: { nodes: { commit: { statusCheckRollup: { contexts: { nodes: RawCheck[] } } | null } }[] };
@@ -30,7 +31,7 @@ export async function listPulls({ repo, number }: RpcInput<typeof listPullsRpc>)
         issue(number: $number) {
           closedByPullRequestsReferences(first: 10, includeClosedPrs: true) {
             nodes {
-              id number title url state isDraft mergeable mergeStateStatus additions deletions changedFiles baseRefName headRefOid
+              id number title url state isDraft mergeable mergeStateStatus additions deletions changedFiles baseRefName headRefName headRefOid
               repository { viewerPermission viewerDefaultMergeMethod }
               commits(last: 1) {
                 nodes {
@@ -74,6 +75,7 @@ export async function listPulls({ repo, number }: RpcInput<typeof listPullsRpc>)
               deletions: pull.deletions,
               changedFiles: pull.changedFiles,
               base: pull.baseRefName,
+              branch: pull.headRefName,
               head: pull.headRefOid,
               canWrite: ["ADMIN", "MAINTAIN", "WRITE"].includes(pull.repository.viewerPermission ?? ""),
               method: pull.repository.viewerDefaultMergeMethod,

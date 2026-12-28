@@ -1,4 +1,5 @@
 import type { Card } from "./board";
+import { ISSUE_KEY } from "./chats";
 
 export type AgentConfig = { provider: string };
 export type AgentImages = { data: string; mimeType: string }[];
@@ -7,6 +8,7 @@ type AgentInput<Config> = {
   config: Config;
   prompt: string;
   images: AgentImages;
+  metadata: Record<string, string>;
   attachments: {
     type: "github_issue";
     mimeType: "application/github-issue";
@@ -57,6 +59,7 @@ export async function startAgent<Workspace, Config extends AgentConfig>(
       config,
       prompt,
       images,
+      metadata: { [ISSUE_KEY]: card.url },
       attachments: [
         {
           type: "github_issue",

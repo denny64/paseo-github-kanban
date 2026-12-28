@@ -421,6 +421,10 @@ export function BoardSurface({ theme, layout, navigation }: PluginSurfaceProps) 
           onOpenLabels={(button) => menu.open("card-labels", button)}
           boardId={boardId ?? null}
           startAgent={starting}
+          onOpenAgent={(agentId) => {
+            setOpenCard(null);
+            navigation?.openAgent({ agentId });
+          }}
           onAgentStarted={(agentId, goal) => agentStarted(card, agentId, goal)}
           onArchive={() => {
             setOpenCard(null);

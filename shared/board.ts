@@ -119,6 +119,7 @@ const pullSchema = z.object({
   deletions: z.number(),
   changedFiles: z.number(),
   base: z.string(),
+  branch: z.string(),
   head: z.string(),
   canWrite: z.boolean(),
   // How you last merged in this repo.
@@ -182,6 +183,8 @@ export const boardSettings = defineSettings({
   scope: "host",
   version: 1,
   schema: z.object({
+    // Show the board when Paseo starts.
+    home: z.boolean().default(false),
     // Last agent used from "Start agent": "profile:<id>" or "model:<provider>/<model>".
     agent: z.string().nullable().default(null),
     // Last thinking level picked for a model that offers them.

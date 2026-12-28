@@ -178,7 +178,7 @@ export function useAgentComposer({
   // Out of sight while the issue is being edited; what you typed stays.
   hidden: boolean;
   onStarted(agentId: string, goal: AgentGoal): void;
-}): { field: ReactNode; menu: ReactNode; typed: boolean } {
+}): { field: ReactNode; menu: ReactNode; typed: boolean; open(): void } {
   const paseo = usePaseo();
   const toast = useToast();
   const menu = useMenu(rootRef);
@@ -370,6 +370,10 @@ export function useAgentComposer({
       <Menu theme={theme} menu={menu.menu} options={choices.options} selected={[choices.selected]} onSelect={choices.onSelect} onClose={menu.close} />
     ) : null,
     typed: message.trim() !== "",
+    open: () => {
+      setOpen(true);
+      setFocus(true);
+    },
   };
 }
 

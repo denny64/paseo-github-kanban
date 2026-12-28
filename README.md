@@ -62,7 +62,9 @@ The toggle in the header switches between the board and a **list view**. Priorit
 
 ## Starting an agent
 
-Open a card: the field at the bottom starts an agent on it. The ▶ button on a card or list row opens the card with that field ready to type in. Your own message is optional, because a standard text goes along with it; **Standard text** shows it and lets you edit it. Pick an agent under the field and press **Start agent**. The plugin:
+To see the board first when you open Paseo, switch on **Open Kanban when Paseo starts** in the plugin's settings.
+
+Open a card: the field at the bottom starts an agent on it. If there is already a chat about the issue, you see that first, with **Go to chat** and **Start a new chat**. The plugin recognises chats it started, and chats on the branch of a pull request that closes the issue. The ▶ button on a card or list row opens the card with that field ready to type in. Your own message is optional, because a standard text goes along with it; **Standard text** shows it and lets you edit it. Pick an agent under the field and press **Start agent**. The plugin:
 
 1. Creates a workspace on a new worktree branched from the project.
 2. Starts the agent there with the issue attached.
