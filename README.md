@@ -54,7 +54,7 @@ Click a card to open it. The description is shown as Markdown, and task-list ite
 
 ## List view
 
-The toggle in the header switches between the board and a **list view**. Priority and type are icons there, in front of the title. The list shows every card on one page, grouped by column, with its repo, labels, assignee and last update. Paseo remembers which view you chose.
+The toggle in the header switches between the board and a **list view**. Priority and type are icons in both, with the type icons styled after Jira: a blue tick box for a task, a green bookmark for a feature and a red bug. The list shows every card on one page, grouped by column, with its repo, labels, assignee and last update. Paseo remembers which view you chose.
 
 ## Starting an agent
 

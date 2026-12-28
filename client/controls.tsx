@@ -113,33 +113,39 @@ export function LabelPill({ theme, name, color }: { theme: Theme; name: string; 
 }
 
 const PRIORITY_ICONS: Record<string, string> = { urgent: "CircleAlert", high: "ChevronsUp", medium: "Equal", low: "ChevronDown" };
-const TYPE_ICONS: Record<string, string> = { bug: "Bug", feature: "Sparkles", task: "ClipboardList" };
 
-// `iconOnly` leaves the name to screen readers, for rows where the column says enough.
-function IconTag({ theme, icon, name, color, iconOnly }: { theme: Theme; icon: string; name: string; color: string; iconOnly?: boolean }) {
-  if (iconOnly) {
-    return (
-      <View accessibilityLabel={name}>
-        <Icon name={icon} size={15} color={githubColor(color)} />
-      </View>
-    );
-  }
+// Types look like they do in Jira: a blue tick box for a task, a green bookmark
+// for a feature and red for a bug. Other types keep GitHub's colour.
+const TYPE_COLORS: Record<string, string> = { task: "#4bade8", feature: "#63ba3c", bug: "#e5493a" };
+const tile = (color: string, shape: string) => ({
+  svg: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16"><rect width="16" height="16" rx="2.5" fill="${color}"/>${shape}</svg>`,
+});
+const TYPE_TILES: Record<string, { svg: string }> = {
+  task: tile(TYPE_COLORS.task, '<path d="M4.2 8.3l2.6 2.6 5-5.6" fill="none" stroke="#ffffff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>'),
+  feature: tile(TYPE_COLORS.feature, '<path d="M5 3.5h6a.5.5 0 0 1 .5.5v8.5L8 9.6l-3.5 2.9V4a.5.5 0 0 1 .5-.5z" fill="#ffffff"/>'),
+};
+export const typeColor = (type: { name: string; color: string }) => TYPE_COLORS[type.name.toLowerCase()] ?? githubColor(type.color);
+
+// Priority and type are only icons, so rows and cards add this to their own label.
+export const fieldsLabel = (card: Card) =>
+  [card.priority && `${card.priority.name} priority`, card.type?.name].filter(Boolean).map((part) => `, ${part}`).join("");
+
+export function PriorityTag({ priority }: { priority: NonNullable<Card["priority"]> }) {
   return (
-    <View style={{ flexDirection: "row", alignItems: "center", gap: 4 }}>
-      <Icon name={icon} size={13} color={githubColor(color)} />
-      <Text style={{ color: theme.colors.foreground, fontSize: 12 }} selectable={false}>
-        {name}
-      </Text>
+    <View accessibilityLabel={`${priority.name} priority`}>
+      <Icon name={PRIORITY_ICONS[priority.name.toLowerCase()] ?? "Flag"} size={16} color={githubColor(priority.color)} />
     </View>
   );
 }
 
-export function PriorityTag({ theme, priority, iconOnly }: { theme: Theme; priority: NonNullable<Card["priority"]>; iconOnly?: boolean }) {
-  return <IconTag theme={theme} iconOnly={iconOnly} icon={PRIORITY_ICONS[priority.name.toLowerCase()] ?? "Flag"} {...priority} />;
-}
-
-export function TypeTag({ theme, type, iconOnly }: { theme: Theme; type: NonNullable<Card["type"]>; iconOnly?: boolean }) {
-  return <IconTag theme={theme} iconOnly={iconOnly} icon={TYPE_ICONS[type.name.toLowerCase()] ?? "CircleDot"} {...type} />;
+export function TypeTag({ type }: { type: NonNullable<Card["type"]> }) {
+  const name = type.name.toLowerCase();
+  const tileIcon = TYPE_TILES[name];
+  return (
+    <View accessibilityLabel={type.name}>
+      {tileIcon ? <Icon icon={tileIcon} size={16} color={typeColor(type)} /> : <Icon name={name === "bug" ? "Bug" : "CircleDot"} size={16} color={typeColor(type)} />}
+    </View>
+  );
 }
 
 // How far along the issue's task list is ("2/5"). Nothing without a task list.

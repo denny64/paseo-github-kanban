@@ -7,6 +7,7 @@ import {
   IconButton,
   LabelPill,
   LANE_COLOR,
+  fieldsLabel,
   PriorityTag,
   RepoTag,
   ScheduleBadge,
@@ -119,11 +120,10 @@ function ListRow({
   const title = { color: theme.colors.foreground, fontSize: 14, lineHeight: 20 };
   const age = timeAgo(card.updatedAt);
   const ref = cardRef(card);
-  const detail = [card.priority && `${card.priority.name} priority`, card.type?.name].filter(Boolean).map((part) => `, ${part}`).join("");
   return (
     <Pressable
       accessibilityRole="button"
-      accessibilityLabel={`${ref}: ${card.title}${detail}, updated ${age === "now" ? "just now" : `${age} ago`}`}
+      accessibilityLabel={`${ref}: ${card.title}${fieldsLabel(card)}, updated ${age === "now" ? "just now" : `${age} ago`}`}
       onPress={onPress}
       style={({ pressed }) => ({
         flexDirection: "row",
@@ -138,8 +138,8 @@ function ListRow({
     >
       {/* Fixed slots, also when empty, so every row lines up. */}
       <View style={{ flexDirection: "row", gap: 6 }}>
-        <View style={{ width: 15 }}>{card.priority ? <PriorityTag theme={theme} priority={card.priority} iconOnly /> : null}</View>
-        <View style={{ width: 15 }}>{card.type ? <TypeTag theme={theme} type={card.type} iconOnly /> : null}</View>
+        <View style={{ width: 16 }}>{card.priority ? <PriorityTag priority={card.priority} /> : null}</View>
+        <View style={{ width: 16 }}>{card.type ? <TypeTag type={card.type} /> : null}</View>
       </View>
       {compact ? (
         <View style={{ flex: 1, minWidth: 0, gap: 2 }}>

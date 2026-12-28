@@ -16,6 +16,7 @@ import {
   IconButton,
   LabelPill,
   LANE_COLOR,
+  fieldsLabel,
   PriorityTag,
   RepoTag,
   ScheduleBadge,
@@ -609,7 +610,7 @@ function CardTile({
   return (
     <Pressable
       accessibilityRole="button"
-      accessibilityLabel={`${ref}: ${card.title}`}
+      accessibilityLabel={`${ref}: ${card.title}${fieldsLabel(card)}`}
       accessibilityHint="Opens the card. Drag it to another column to move it."
       onPress={onPress}
       onLongPress={onLongPress}
@@ -642,8 +643,8 @@ function CardTile({
         {card.title}
       </Text>
       <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", columnGap: 10, rowGap: 6 }}>
-        {card.priority ? <PriorityTag theme={theme} priority={card.priority} /> : null}
-        {card.type ? <TypeTag theme={theme} type={card.type} /> : null}
+        {card.priority ? <PriorityTag priority={card.priority} /> : null}
+        {card.type ? <TypeTag type={card.type} /> : null}
         <TaskProgress theme={theme} body={card.body} />
         {card.labels.map((label) => (
           <LabelPill key={label.name} theme={theme} name={label.name} color={label.color} />

@@ -3,7 +3,7 @@ import { useRef } from "react";
 import { Pressable, Text, View } from "react-native";
 import type { Card } from "../shared/board";
 import { type FilterId, type Filters, NONE, type Sort, SORTS } from "../shared/filters";
-import { githubColor, IconButton, repoColor, TextAction, type Theme } from "./controls";
+import { githubColor, IconButton, repoColor, TextAction, type Theme, typeColor } from "./controls";
 import type { MenuOption } from "./menu";
 import type { BoardRepo } from "./use-boards";
 
@@ -14,14 +14,14 @@ const shortRepo = (nameWithOwner: string) => nameWithOwner.split("/")[1] ?? name
 
 // What each filter offers: everything the repos define, once per name.
 export function filterOptions(repos: readonly BoardRepo[], cards: readonly Card[]): Record<FilterId, MenuOption[]> {
-  const unique = (options: { name: string; color: string }[], color: (value: string) => string): MenuOption[] =>
-    [...new Map(options.map((o) => [o.name, { value: o.name, label: o.name, color: color(o.color) }])).values()];
+  const unique = (options: { name: string; color: string }[], color: (value: string, name: string) => string): MenuOption[] =>
+    [...new Map(options.map((o) => [o.name, { value: o.name, label: o.name, color: color(o.color, o.name) }])).values()];
   const used = new Set(cards.flatMap((card) => card.labels.map((label) => label.name)));
   return {
     repos: repos
       .map(({ repo }) => ({ value: repo.nameWithOwner, label: shortRepo(repo.nameWithOwner), color: repoColor(shortRepo(repo.nameWithOwner)) }))
       .sort((a, b) => a.label.localeCompare(b.label)),
-    types: [...unique(repos.flatMap((r) => r.fields.types), githubColor), { value: NONE, label: "No type" }],
+    types: [...unique(repos.flatMap((r) => r.fields.types), (color, name) => typeColor({ name, color })), { value: NONE, label: "No type" }],
     priorities: [...unique(repos.flatMap((r) => r.fields.priorities), githubColor), { value: NONE, label: "No priority" }],
     // GitHub gives every repo a set of default labels; only offer the ones on a card.
     labels: unique(repos.flatMap((r) => r.fields.labels).filter((l) => used.has(l.name)), (hex) => `#${hex}`).sort((a, b) =>
