@@ -57,12 +57,13 @@ const thinkingOf = (model: Model | undefined) => ({
 async function loadAgentOptions(paseo: PaseoApi, cwd: string) {
   const [{ config }, { entries }] = await Promise.all([paseo.config.get(), paseo.providers.snapshot({ cwd })]);
   const ready = entries.filter((entry) => entry.enabled !== false && entry.status === "ready");
-  const readyIds = new Set(ready.map((entry) => entry.provider));
+  // Without a mode, Claude asks permission for everything, whatever Paseo's own default is.
+  const defaultModes = new Map(ready.map((entry) => [entry.provider, entry.defaultModeId ?? undefined]));
   const models = new Map<string, { entry: (typeof ready)[number]; model: Model }>(
     ready.flatMap((entry) => (entry.models ?? []).map((model) => [`${entry.provider}/${model.id}`, { entry, model }])),
   );
   const profiles = (config.agentProfiles ?? [])
-    .filter((profile) => readyIds.has(profile.provider))
+    .filter((profile) => defaultModes.has(profile.provider))
     .map((profile) => {
       const key = profile.model ? `${profile.provider}/${profile.model}` : profile.provider;
       const { thinking, defaultThinking } = thinkingOf(models.get(key)?.model);
@@ -72,7 +73,7 @@ async function loadAgentOptions(paseo: PaseoApi, cwd: string) {
         label: profile.name,
         config: {
           provider: key,
-          modeId: profile.modeId,
+          modeId: profile.modeId ?? defaultModes.get(profile.provider),
           thinkingOptionId: profile.thinkingOptionId,
           featureValues: profile.featureValues,
         },
@@ -86,7 +87,7 @@ async function loadAgentOptions(paseo: PaseoApi, cwd: string) {
       key,
       value: `model:${key}`,
       label: `${entry.label ?? entry.provider} · ${model.label}`,
-      config: { provider: key },
+      config: { provider: key, modeId: defaultModes.get(entry.provider) },
       ...thinkingOf(model),
     };
   });

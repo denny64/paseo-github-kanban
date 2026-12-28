@@ -7,6 +7,7 @@ import { type CardPatch, COLUMNS, type ColumnId, type Fields, type Option, type 
 import { timeAgo } from "../shared/time";
 import { Button, IconButton, inputStyle, LabelPill, RepoTag, ScheduleBadge, TaskProgress, type Theme } from "./controls";
 import { IssueBody } from "./issue-body";
+import { PullRequests } from "./pull-request";
 import { type AgentGoal, useAgentComposer } from "./start-agent";
 import { type BoardCard, repoName } from "./use-boards";
 import { isWeb, useEscape } from "./web";
@@ -91,6 +92,7 @@ export function CardDetail({
     );
   const text = { color: theme.colors.foreground, fontSize: 13 };
 
+  const pulls = <PullRequests theme={theme} card={card} padding={wide ? 12 : 0} />;
   const title = (
     <Text style={{ color: theme.colors.foreground, fontSize: compact ? 21 : 25, fontWeight: "700", lineHeight: compact ? 28 : 33 }} selectable>
       {card.title}
@@ -272,6 +274,7 @@ export function CardDetail({
                   </>
                 )}
               </ScrollView>
+              {draft ? null : pulls}
               {done ? null : agent.field}
             </View>
             <ScrollView
@@ -288,6 +291,7 @@ export function CardDetail({
               {editor ?? (
                 <>
                   {title}
+                  {pulls}
                   {details}
                   <View style={{ height: 1, backgroundColor: theme.colors.border }} />
                   {body}

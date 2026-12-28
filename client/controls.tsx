@@ -30,6 +30,7 @@ export function Button({
   label,
   icon,
   primary,
+  color: fill,
   disabled,
   accessibilityLabel,
   onPress,
@@ -38,11 +39,13 @@ export function Button({
   label?: string;
   icon?: string;
   primary?: boolean;
+  // Its own background, with white text.
+  color?: string;
   disabled?: boolean;
   accessibilityLabel?: string;
   onPress(): void;
 }) {
-  const color = primary ? theme.colors.accentForeground : theme.colors.foreground;
+  const color = fill ? "#ffffff" : primary ? theme.colors.accentForeground : theme.colors.foreground;
   return (
     <Pressable
       accessibilityRole="button"
@@ -57,7 +60,7 @@ export function Button({
         paddingHorizontal: label ? 12 : 8,
         paddingVertical: 8,
         borderRadius: 8,
-        backgroundColor: primary ? theme.colors.accent : theme.colors.surface2,
+        backgroundColor: fill ?? (primary ? theme.colors.accent : theme.colors.surface2),
         opacity: disabled ? 0.5 : pressed ? 0.8 : 1,
       })}
     >

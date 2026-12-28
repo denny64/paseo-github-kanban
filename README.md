@@ -54,6 +54,8 @@ Click a card to open it. The description is shown as Markdown, and task-list ite
 
 The pencil at the top edits the title and description. Next to it you can copy the issue's GitHub link or open it.
 
+When a pull request will close the issue, the card view shows it with its checks. **Merge pull request** merges it, after a confirmation and with the merge method you last used in that repo. The button is off while GitHub wouldn't allow the merge, with the reason next to it. **View changes** opens the diff on GitHub.
+
 ## List view
 
 The toggle in the header switches between the board and a **list view**. Priority and type are icons in both, with the type icons styled after Jira: a blue tick box for a task, a green bookmark for a feature and a red bug. The list shows every card on one page, grouped by column, with its repo, labels, assignee and last update. Paseo remembers which view you chose.

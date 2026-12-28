@@ -105,6 +105,40 @@ export const archiveCardRpc = defineRpc({
   output: z.object({}),
 });
 
+const pullSchema = z.object({
+  id: z.string(),
+  number: z.number(),
+  title: z.string(),
+  url: z.string(),
+  merged: z.boolean(),
+  draft: z.boolean(),
+  // GitHub's own words, read by mergeBlocker.
+  mergeable: z.string(),
+  mergeState: z.string(),
+  additions: z.number(),
+  deletions: z.number(),
+  changedFiles: z.number(),
+  base: z.string(),
+  head: z.string(),
+  canWrite: z.boolean(),
+  // How you last merged in this repo.
+  method: z.enum(["MERGE", "SQUASH", "REBASE"]),
+  checks: z.array(z.object({ name: z.string(), state: z.enum(["passed", "failed", "running", "skipped"]), url: z.string().nullable() })),
+});
+export type Pull = z.infer<typeof pullSchema>;
+
+export const listPullsRpc = defineRpc({
+  name: "pulls.list",
+  input: z.object({ repo: z.string(), number: z.number().int().positive() }),
+  output: z.object({ pulls: z.array(pullSchema) }),
+});
+
+export const mergePullRpc = defineRpc({
+  name: "pull.merge",
+  input: pullSchema.pick({ id: true, head: true, method: true }),
+  output: z.object({}),
+});
+
 // An agent start waiting for its time. The daemon runs it, so it happens with
 // Paseo closed. `error` is set when the start failed; the card shows it.
 export const scheduleSchema = z.object({
