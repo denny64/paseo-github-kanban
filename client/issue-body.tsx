@@ -1,9 +1,8 @@
-import { Icon } from "@getpaseo/plugin/client/react-native";
 import { Markdown } from "@getpaseo/plugin/client/ui";
 import { useMemo } from "react";
 import { Pressable, Text, View } from "react-native";
 import { type BodyPart, splitBody } from "../shared/tasks";
-import type { Theme } from "./controls";
+import { CheckBox, type Theme } from "./controls";
 
 // Paseo's Markdown puts the same gap around every block and none at the ends,
 // so the space between the parts is set here: wide above a heading, tight below
@@ -62,20 +61,10 @@ export function IssueBody({
               disabled={disabled}
               hitSlop={8}
               onPress={() => onToggle({ line: part.line, text: part.text, checked: !part.checked })}
-              style={{
-                width: 16,
-                height: 16,
-                // Centred on the first line of Paseo's 21 px high text.
-                marginTop: 2.5,
-                alignItems: "center",
-                justifyContent: "center",
-                borderRadius: 4,
-                borderWidth: 1,
-                borderColor: part.checked ? theme.colors.accent : theme.colors.foregroundMuted,
-                backgroundColor: part.checked ? theme.colors.accent : "transparent",
-              }}
+              // Centred on the first line of Paseo's 21 px high text.
+              style={{ marginTop: 2.5 }}
             >
-              {part.checked ? <Icon name="Check" size={12} color={theme.colors.accentForeground} /> : null}
+              <CheckBox theme={theme} checked={part.checked} />
             </Pressable>
             <View style={{ flex: 1, minWidth: 0, opacity: part.checked ? 0.6 : 1 }}>{markdown(part.text)}</View>
           </View>

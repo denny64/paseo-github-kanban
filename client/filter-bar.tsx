@@ -110,7 +110,7 @@ export function FilterBar({
   );
 }
 
-function MenuButton({
+export function MenuButton({
   theme,
   icon,
   label,

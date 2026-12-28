@@ -42,6 +42,18 @@ export function ImageAttachments({ theme, images }: { theme: Theme; images: Retu
   if (!canAttachImages) return null;
   return (
     <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 8 }}>
+      <ImageThumbs theme={theme} images={images} />
+      <Button theme={theme} label="Add images" icon="ImagePlus" onPress={images.pick} />
+      {images.images.length === 0 ? (
+        <Text style={{ color: theme.colors.foregroundMuted, fontSize: 12 }}>or paste. Sent to the agent, not the issue.</Text>
+      ) : null}
+    </View>
+  );
+}
+
+export function ImageThumbs({ theme, images }: { theme: Theme; images: ReturnType<typeof useImages> }) {
+  return (
+    <>
       {images.images.map((image, index) => (
         <View key={index}>
           <Image
@@ -67,10 +79,6 @@ export function ImageAttachments({ theme, images }: { theme: Theme; images: Retu
           </Pressable>
         </View>
       ))}
-      <Button theme={theme} label="Add images" icon="ImagePlus" onPress={images.pick} />
-      {images.images.length === 0 ? (
-        <Text style={{ color: theme.colors.foregroundMuted, fontSize: 12 }}>or paste. Sent to the agent, not the issue.</Text>
-      ) : null}
-    </View>
+    </>
   );
 }

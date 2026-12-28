@@ -52,26 +52,30 @@ Cards show their priority, type, labels and how far their task list is. The bar 
 
 Click a card to open it. The description is shown as Markdown, and task-list items can be ticked. The column, type, priority and labels are next to it, where you can change them, along with the GitHub project, assignees and dates. If someone changed a task on GitHub in the meantime, the plugin asks you to refresh instead of overwriting it.
 
+The pencil at the top edits the title and description. Next to it you can copy the issue's GitHub link or open it.
+
 ## List view
 
 The toggle in the header switches between the board and a **list view**. Priority and type are icons in both, with the type icons styled after Jira: a blue tick box for a task, a green bookmark for a feature and a red bug. The list shows every card on one page, grouped by column, with its repo, labels, assignee and last update. Paseo remembers which view you chose.
 
 ## Starting an agent
 
-Press the ▶ button on a card or list row, or open the card, choose an agent and edit the first message if you want, then press **Start agent**. The plugin:
+Press the ▶ button on a card or list row, or **Start agent** in the card view. It opens like a chat: the standard first message is on top, where the pencil edits it, and you can type your own message below it. Pick an agent under the text field and send. The plugin:
 
 1. Creates a workspace on a new worktree branched from the project.
 2. Starts the agent there with the issue attached.
 3. Moves the card to **In progress**.
 
-By default the first message tells the agent to open a pull request that includes `Closes #N`. The card then moves on its own:
+Switch from **Build** to **Discuss** to talk the issue through first. The agent reads the issue and the code, says what it thinks and waits for your go-ahead. The conversation goes on in Paseo's own chat, and the card stays where it is.
+
+In Build, the first message tells the agent to open a pull request that includes `Closes #N`. The card then moves on its own:
 
 - When the pull request opens, the card moves to **In review**, because GitHub links the pull request to the issue.
 - When the pull request merges, GitHub closes the issue and the card moves to **Done**.
 
 ## Scheduling an agent
 
-To start an agent later, for example overnight, choose a time under **When** instead of **Now**, then press **Schedule**. The choices are in 1 or 3 hours, or the next 11 pm, 2 am or 9 am. The card shows a clock with the start time.
+To start an agent later, for example overnight, choose a time instead of **Now** under the text field, then press **Schedule**. The choices are in 1 or 3 hours, or the next 11 pm, 2 am or 9 am. The card shows a clock with the start time.
 
 The Paseo daemon starts the agent at that time, even if the app is closed, using the agent, thinking level and first message you chose. Then it moves the card to **In progress**. Images aren't kept for scheduled starts.
 

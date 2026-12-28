@@ -1,10 +1,11 @@
-import { ScrollView } from "@getpaseo/plugin/client/react-native";
-import { ExternalLink, SettingsCard, SettingsSelect } from "@getpaseo/plugin/client/ui";
+import { openExternalUrl } from "@getpaseo/plugin/client";
+import { copyText, ScrollView, TextInput, useToast } from "@getpaseo/plugin/client/react-native";
+import { SettingsCard, SettingsSelect } from "@getpaseo/plugin/client/ui";
 import { type ReactNode, useRef, useState } from "react";
 import { Pressable, Text, View } from "react-native";
 import { type CardPatch, COLUMNS, type ColumnId, type Fields, type Option, type Schedule } from "../shared/board";
 import { timeAgo } from "../shared/time";
-import { Button, IconButton, LabelPill, RepoTag, ScheduleBadge, TaskProgress, type Theme } from "./controls";
+import { Button, IconButton, inputStyle, LabelPill, RepoTag, ScheduleBadge, TaskProgress, type Theme } from "./controls";
 import { IssueBody } from "./issue-body";
 import { type BoardCard, repoName } from "./use-boards";
 import { useEscape } from "./web";
@@ -43,17 +44,43 @@ export function CardDetail({
   saving: boolean;
   onClose(): void;
   onMove(column: ColumnId): void;
-  onUpdate(patch: CardPatch): void;
+  // `onSaved` runs once GitHub has the change.
+  onUpdate(patch: CardPatch, onSaved?: () => void): void;
   onOpenLabels(button: View | null): void;
   onStartAgent(): void;
   onArchive(): void;
 }) {
-  useEscape(onClose);
-  const [width, setWidth] = useState(0);
+  const toast = useToast();
+  const [{ width, height }, setSize] = useState({ width: 0, height: 0 });
+  const [draft, setDraft] = useState<Draft | null>(null);
+  // Asking whether an edit may be thrown away.
+  const [discarding, setDiscarding] = useState(false);
   const labelsRef = useRef<View>(null);
   const wide = width >= TWO_COLUMNS;
   const padding = compact ? 16 : 32;
   const done = card.column === "done";
+  const changed = !!draft && (draft.title.trim() !== draft.from.title || draft.body !== plainLines(draft.from.body));
+  const stopEditing = () => {
+    setDraft(null);
+    setDiscarding(false);
+  };
+  // Leaving steps back one level: out of the editor first, then out of the issue.
+  const leave = () => {
+    if (!draft) onClose();
+    else if (changed) setDiscarding(true);
+    else stopEditing();
+  };
+  useEscape(leave);
+  const saveDraft = () => {
+    if (!draft) return;
+    const body = draft.body === plainLines(draft.from.body) ? draft.from.body : draft.body;
+    onUpdate({ edit: { title: draft.title.trim(), body, from: draft.from } }, stopEditing);
+  };
+  const copyLink = () =>
+    copyText(card.url).then(
+      () => toast.show("Link copied."),
+      () => toast.error(`Couldn't copy the link: ${card.url}`),
+    );
   const text = { color: theme.colors.foreground, fontSize: 13 };
 
   const title = (
@@ -62,13 +89,62 @@ export function CardDetail({
     </Text>
   );
   const body = <IssueBody theme={theme} body={card.body} disabled={saving} onToggle={(task) => onUpdate({ task })} />;
+  const editor = draft ? (
+    <View style={{ gap: 12 }}>
+      <TextInput
+        accessibilityLabel="Title"
+        value={draft.title}
+        onChangeText={(value) => setDraft({ ...draft, title: value })}
+        editable={!saving}
+        autoFocus
+        style={{ ...inputStyle(theme), fontSize: 17, fontWeight: "600" }}
+        placeholder="Title"
+        placeholderTextColor={theme.colors.foregroundMuted}
+      />
+      <TextInput
+        accessibilityLabel="Description"
+        value={draft.body}
+        onChangeText={(value) => setDraft({ ...draft, body: value })}
+        editable={!saving}
+        multiline
+        // Fills what the header, title and buttons leave of the view.
+        style={{ ...inputStyle(theme, true), height: Math.max(240, height - (compact ? 220 : 260)), lineHeight: 21 }}
+        placeholder="Description (Markdown, optional)"
+        placeholderTextColor={theme.colors.foregroundMuted}
+      />
+      <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 8 }}>
+        {discarding ? (
+          <>
+            <Text style={text}>Discard your changes?</Text>
+            <Button theme={theme} label="Discard" icon="Trash2" onPress={stopEditing} />
+            <Button theme={theme} label="Keep editing" primary onPress={() => setDiscarding(false)} />
+          </>
+        ) : (
+          <>
+            <Button
+              theme={theme}
+              label={saving ? "Saving…" : "Save"}
+              icon="Check"
+              primary
+              disabled={saving || !changed || !draft.title.trim()}
+              onPress={saveDraft}
+            />
+            <Button theme={theme} label="Cancel" disabled={saving} onPress={leave} />
+          </>
+        )}
+      </View>
+    </View>
+  ) : null;
   const details = (
     <>
-      <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
-        {!done ? <Button theme={theme} label="Start agent" icon="Play" primary onPress={onStartAgent} /> : null}
-        {!done ? <Button theme={theme} label="Close issue" icon="CircleCheck" onPress={() => onMove("done")} /> : null}
-        <Button theme={theme} label="Archive" icon="Archive" onPress={onArchive} />
-      </View>
+      {/* Hidden while editing: these leave the issue, and the draft with it. */}
+      {!draft ? (
+        <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
+          {!done ? <Button theme={theme} label="Start agent" icon="Play" primary onPress={onStartAgent} /> : null}
+          {!done ? <Button theme={theme} label="Close issue" icon="CircleCheck" onPress={() => onMove("done")} /> : null}
+          <Button theme={theme} label="Archive" icon="Archive" onPress={onArchive} />
+        </View>
+      ) : null}
       {schedule ? <ScheduleBadge theme={theme} schedule={schedule} long /> : null}
 
       <SettingsCard>
@@ -133,10 +209,10 @@ export function CardDetail({
 
   return (
     <View style={{ ...FILL, zIndex: 10, alignItems: "center", justifyContent: "center", padding: compact ? 0 : 24 }}>
-      <Pressable accessibilityLabel="Close the issue" onPress={onClose} style={{ ...FILL, backgroundColor: "rgba(0, 0, 0, 0.45)" }} />
+      <Pressable accessibilityLabel="Close the issue" onPress={leave} style={{ ...FILL, backgroundColor: "rgba(0, 0, 0, 0.45)" }} />
       <View
         accessibilityLabel={`Issue ${card.number}`}
-        onLayout={(e) => setWidth(e.nativeEvent.layout.width)}
+        onLayout={({ nativeEvent: { layout } }) => setSize({ width: layout.width, height: layout.height })}
         style={{
           width: "100%",
           maxWidth: 1120,
@@ -163,14 +239,28 @@ export function CardDetail({
           <RepoTag theme={theme} name={repoName(card)} />
           <TaskProgress theme={theme} body={card.body} />
           <View style={{ flex: 1 }} />
-          <ExternalLink href={card.url}>Open on GitHub</ExternalLink>
-          <IconButton theme={theme} icon="X" accessibilityLabel="Close" onPress={onClose} />
+          {!draft ? (
+            <IconButton
+              theme={theme}
+              icon="Pencil"
+              size={16}
+              accessibilityLabel="Edit the title and description"
+              onPress={() => setDraft({ title: card.title, body: plainLines(card.body), from: { title: card.title, body: card.body } })}
+            />
+          ) : null}
+          <IconButton theme={theme} icon="Link" size={16} accessibilityLabel="Copy the GitHub link" onPress={copyLink} />
+          <IconButton theme={theme} icon="ExternalLink" size={16} accessibilityLabel="Open on GitHub" onPress={() => void openExternalUrl(card.url)} />
+          <IconButton theme={theme} icon="X" size={16} accessibilityLabel="Close" onPress={leave} />
         </View>
         {wide ? (
           <View style={{ flex: 1, minHeight: 0, flexDirection: "row" }}>
             <ScrollView key={card.key} style={{ flex: 1 }} contentContainerStyle={{ gap: 20, padding, paddingBottom: 48 }}>
-              {title}
-              {body}
+              {editor ?? (
+                <>
+                  {title}
+                  {body}
+                </>
+              )}
             </ScrollView>
             <ScrollView
               style={{ flexGrow: 0, flexShrink: 0, width: 320, borderLeftWidth: 1, borderLeftColor: theme.colors.border }}
@@ -181,16 +271,25 @@ export function CardDetail({
           </View>
         ) : (
           <ScrollView key={card.key} style={{ flex: 1 }} contentContainerStyle={{ gap: 16, padding, paddingBottom: 48 }}>
-            {title}
-            {details}
-            <View style={{ height: 1, backgroundColor: theme.colors.border }} />
-            {body}
+            {editor ?? (
+              <>
+                {title}
+                {details}
+                <View style={{ height: 1, backgroundColor: theme.colors.border }} />
+                {body}
+              </>
+            )}
           </ScrollView>
         )}
       </View>
     </View>
   );
 }
+
+type Draft = { title: string; body: string; from: { title: string; body: string } };
+
+// GitHub's web editor saves Windows line endings; a text field turns them into plain ones.
+const plainLines = (body: string) => body.replaceAll("\r\n", "\n");
 
 function ago(iso: string): string {
   const age = timeAgo(iso);

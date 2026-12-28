@@ -145,6 +145,7 @@ export function useUpdateCard(boardId: string | null, onError: (error: unknown) 
       if (added) next.labels = [...next.labels, added];
       if (patch.removeLabel) next.labels = next.labels.filter((label) => label.name !== patch.removeLabel);
       if (patch.task) next.body = setTask(next.body, patch.task.line, patch.task.text, patch.task.checked) ?? next.body;
+      if (patch.edit) Object.assign(next, { title: patch.edit.title, body: patch.edit.body });
       return next;
     },
     onError,

@@ -1,7 +1,7 @@
 import { Icon, ScrollView } from "@getpaseo/plugin/client/react-native";
 import { type RefObject, useState } from "react";
 import { Pressable, Text, TextInput, View } from "react-native";
-import { inputStyle, type Theme } from "./controls";
+import { CheckBox, inputStyle, type Theme } from "./controls";
 import { measure } from "./drag";
 import { useEscape } from "./web";
 
@@ -10,6 +10,10 @@ export type OpenMenu = { id: string; x: number; y: number; rootWidth: number; ro
 
 const WIDTH = 260;
 const MARGIN = 12;
+const MAX_HEIGHT = 520;
+const FILL = { position: "absolute", top: 0, right: 0, bottom: 0, left: 0 } as const;
+// Web only, so React Native's types don't know it; elsewhere it does nothing.
+const BLUR = { backdropFilter: "blur(6px)" } as object;
 
 // Where a menu under `button` goes, in the coordinates of the surface.
 export async function anchorBelow(id: string, button: View | null, root: View | null): Promise<OpenMenu | null> {
@@ -58,34 +62,43 @@ export function Menu({
   const [query, setQuery] = useState("");
   useEscape(onClose);
   const shown = options.filter((option) => option.label.toLowerCase().includes(query.trim().toLowerCase()));
+  // Room for every option, about 33 px each, plus the search field and "Show all".
+  // A button low on the screen gets its menu moved up instead of cut short.
+  const wanted = Math.min(MAX_HEIGHT, options.length * 33 + (options.length > 8 ? 44 : 0) + (onClear ? 44 : 0) + 12);
+  const top = Math.max(MARGIN, Math.min(menu.y, menu.rootHeight - MARGIN - wanted));
   return (
-    <View style={{ position: "absolute", top: 0, right: 0, bottom: 0, left: 0, zIndex: 20 }}>
-      <Pressable accessibilityLabel="Close the menu" onPress={onClose} style={{ position: "absolute", top: 0, right: 0, bottom: 0, left: 0 }} />
+    <View style={{ ...FILL, zIndex: 20 }}>
+      <Pressable accessibilityLabel="Close the menu" onPress={onClose} style={FILL} />
       <View
         style={{
           position: "absolute",
           left: menu.x,
-          top: menu.y,
+          top,
           width: Math.min(WIDTH, menu.rootWidth - 2 * MARGIN),
-          maxHeight: Math.max(160, Math.min(380, menu.rootHeight - menu.y - MARGIN)),
+          maxHeight: Math.min(MAX_HEIGHT, menu.rootHeight - top - MARGIN),
           padding: 4,
           borderRadius: 10,
           borderWidth: 1,
           borderColor: theme.colors.border,
-          backgroundColor: theme.colors.surface1,
           boxShadow: "0 8px 24px rgba(0, 0, 0, 0.2)",
         }}
       >
+        {/* See-through, so the cards below stay partly visible while filtering. */}
+        <View style={[FILL, { borderRadius: 9 }, BLUR]} />
+        <View style={{ ...FILL, borderRadius: 9, backgroundColor: theme.colors.surface1, opacity: 0.75 }} />
         {options.length > 8 ? (
-          <TextInput
-            accessibilityLabel="Search options"
-            value={query}
-            onChangeText={setQuery}
-            placeholder="Search"
-            placeholderTextColor={theme.colors.foregroundMuted}
-            autoFocus
-            style={[inputStyle(theme), { paddingVertical: 6, marginBottom: 4 }]}
-          />
+          // In a View, because a bare input is drawn below the see-through layer.
+          <View>
+            <TextInput
+              accessibilityLabel="Search options"
+              value={query}
+              onChangeText={setQuery}
+              placeholder="Search"
+              placeholderTextColor={theme.colors.foregroundMuted}
+              autoFocus
+              style={[inputStyle(theme), { paddingVertical: 6, marginBottom: 4 }]}
+            />
+          </View>
         ) : null}
         <ScrollView style={{ flexShrink: 1 }} keyboardShouldPersistTaps="handled">
           {shown.map((option) => {
@@ -107,14 +120,15 @@ export function Menu({
                   paddingHorizontal: 8,
                   paddingVertical: 8,
                   borderRadius: 6,
-                  backgroundColor: pressed || checked ? theme.colors.surface2 : "transparent",
+                  backgroundColor: pressed || (checked && !multiple) ? theme.colors.surface2 : "transparent",
                 })}
               >
+                {multiple ? <CheckBox theme={theme} checked={checked} /> : null}
                 {option.color ? <View style={{ width: 8, height: 8, borderRadius: 4, backgroundColor: option.color }} /> : null}
                 <Text style={{ flex: 1, color: theme.colors.foreground, fontSize: 13 }} numberOfLines={1}>
                   {option.label}
                 </Text>
-                {checked ? <Icon name="Check" size={14} color={theme.colors.accent} /> : null}
+                {checked && !multiple ? <Icon name="Check" size={14} color={theme.colors.accent} /> : null}
               </Pressable>
             );
           })}

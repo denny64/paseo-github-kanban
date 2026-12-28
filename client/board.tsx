@@ -30,7 +30,7 @@ import { FILTER_IDS, FilterBar, filterOptions } from "./filter-bar";
 import { ListView } from "./list-view";
 import { Menu, type MenuOption, useMenu } from "./menu";
 import { NewCardModal } from "./new-card-modal";
-import { StartAgentModal } from "./start-agent-modal";
+import { type AgentGoal, StartAgentModal } from "./start-agent-modal";
 import {
   type BoardCard,
   cardRef,
@@ -261,12 +261,14 @@ export function BoardSurface({ theme, layout, navigation }: PluginSurfaceProps) 
 
   const card = boards.cards.find((c) => c.key === openCard);
   const cardFields = boards.repos.find((r) => r.repo.nameWithOwner === card?.repo.nameWithOwner)?.fields;
-  const updateCard = (patch: CardPatch) => card && cardFields && update.mutate({ card, fields: cardFields, patch });
+  const updateCard = (patch: CardPatch, onSaved?: () => void) =>
+    card && cardFields && update.mutate({ card, fields: cardFields, patch }, { onSuccess: onSaved });
   const startCard = boards.cards.find((c) => c.key === startFor);
-  const agentStarted = (started: BoardCard, agentId: string) => {
+  const agentStarted = (started: BoardCard, agentId: string, goal: AgentGoal = "build") => {
     setOpenCard(null);
     setStartFor(null);
-    move.mutate({ card: started, column: "in-progress" });
+    // Talking an issue through isn't work in progress yet.
+    if (goal === "build") move.mutate({ card: started, column: "in-progress" });
     navigation?.openAgent({ agentId });
   };
   const openMenu = menuContent();
@@ -396,19 +398,9 @@ export function BoardSurface({ theme, layout, navigation }: PluginSurfaceProps) 
         </Modal.Content>
       </Modal>
 
-      {startCard ? (
-        <StartAgentModal
-          theme={theme}
-          card={startCard}
-          reference={cardRef(startCard)}
-          boardId={boardId ?? null}
-          onClose={() => setStartFor(null)}
-          onStarted={(agentId) => agentStarted(startCard, agentId)}
-        />
-      ) : null}
-
       {card && cardFields ? (
         <CardDetail
+          key={card.key}
           theme={theme}
           compact={layout.compact}
           card={card}
@@ -426,6 +418,19 @@ export function BoardSurface({ theme, layout, navigation }: PluginSurfaceProps) 
             archive.mutate(card);
             toast.show(`Archived ${cardRef(card)}. Reopen it on GitHub to bring it back.`);
           }}
+        />
+      ) : null}
+
+      {startCard ? (
+        <StartAgentModal
+          // Not the bare key: the card view beside it already uses that.
+          key={`start ${startCard.key}`}
+          compact={layout.compact}
+          theme={theme}
+          card={startCard}
+          boardId={boardId ?? null}
+          onClose={() => setStartFor(null)}
+          onStarted={(agentId, goal) => agentStarted(startCard, agentId, goal)}
         />
       ) : null}
 
@@ -626,6 +631,7 @@ function CardTile({
       })}
     >
       <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
+        {card.type ? <TypeTag type={card.type} /> : null}
         <Text style={{ color: theme.colors.foregroundMuted, fontSize: 12 }} numberOfLines={1} selectable={false}>
           #{card.number}
         </Text>
@@ -644,7 +650,6 @@ function CardTile({
       </Text>
       <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", columnGap: 10, rowGap: 6 }}>
         {card.priority ? <PriorityTag priority={card.priority} /> : null}
-        {card.type ? <TypeTag type={card.type} /> : null}
         <TaskProgress theme={theme} body={card.body} />
         {card.labels.map((label) => (
           <LabelPill key={label.name} theme={theme} name={label.name} color={label.color} />

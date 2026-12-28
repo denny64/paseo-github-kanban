@@ -90,6 +90,8 @@ export const updateCardRpc = defineRpc({
     removeLabel: z.string().optional(),
     // Tick or untick one task-list item, found by its line and text.
     task: z.object({ line: z.number().int().nonnegative(), text: z.string(), checked: z.boolean() }).optional(),
+    // New title and description. `from` is what they were when editing began.
+    edit: z.object({ title: z.string().trim().min(1), body: z.string(), from: z.object({ title: z.string(), body: z.string() }) }).optional(),
   }),
   output: cardSchema,
 });

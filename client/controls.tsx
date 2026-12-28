@@ -67,6 +67,26 @@ export function Button({
   );
 }
 
+// Only the box; the row or button around it handles the press.
+export function CheckBox({ theme, checked }: { theme: Theme; checked: boolean }) {
+  return (
+    <View
+      style={{
+        width: 16,
+        height: 16,
+        alignItems: "center",
+        justifyContent: "center",
+        borderRadius: 4,
+        borderWidth: 1,
+        borderColor: checked ? theme.colors.accent : theme.colors.foregroundMuted,
+        backgroundColor: checked ? theme.colors.accent : "transparent",
+      }}
+    >
+      {checked ? <Icon name="Check" size={12} color={theme.colors.accentForeground} /> : null}
+    </View>
+  );
+}
+
 export function inputStyle(theme: Theme, multiline = false) {
   return {
     color: theme.colors.foreground,
@@ -240,10 +260,12 @@ export function IconButton({
   icon,
   label,
   accessibilityLabel,
+  size = 14,
   onPress,
 }: {
   theme: Theme;
   icon: string;
+  size?: number;
   label?: string;
   accessibilityLabel: string;
   onPress(): void;
@@ -263,7 +285,7 @@ export function IconButton({
         backgroundColor: pressed ? theme.colors.surface2 : "transparent",
       })}
     >
-      <Icon name={icon} size={14} color={theme.colors.foregroundMuted} />
+      <Icon name={icon} size={size} color={theme.colors.foregroundMuted} />
       {label ? <Text style={{ color: theme.colors.foregroundMuted, fontSize: 12 }}>{label}</Text> : null}
     </Pressable>
   );

@@ -11,6 +11,7 @@ import type {
   updateCardRpc,
 } from "../shared/board";
 import { ARCHIVED_LABEL, type ColumnId, columnFor, KANBAN_LABELS, labelChanges, statusForColumn } from "../shared/columns";
+import { editFlags } from "../shared/edit";
 import { setTask } from "../shared/tasks";
 import { gh, graphql } from "./gh";
 
@@ -290,19 +291,20 @@ export async function createCard(
 }
 
 export async function updateCard(
-  { repo, boardId, number, type, priority, addLabel, removeLabel, task }: RpcInput<typeof updateCardRpc>,
+  { repo, boardId, number, type, priority, addLabel, removeLabel, task, edit }: RpcInput<typeof updateCardRpc>,
 ): Promise<RpcOutput<typeof updateCardRpc>> {
   const edits: string[] = [];
   if (type !== undefined) edits.push(type === null ? "--remove-type" : `--type=${type}`);
   if (addLabel) edits.push(`--add-label=${addLabel}`);
   if (removeLabel) edits.push(`--remove-label=${removeLabel}`);
-  if (task || priority !== undefined) {
+  if (task || edit || priority !== undefined) {
     const { issue, fields } = await readIssue(repo, number, boardId);
     if (task) {
       const body = setTask(issue.body, task.line, task.text, task.checked);
       if (body === null) throw new Error("The description changed on GitHub. Refresh the board and try again.");
       edits.push(`--body=${body}`);
     }
+    if (edit) edits.push(...editFlags(issue, edit));
     if (priority !== undefined) await setPriority(issue, fields, priority);
   }
   if (edits.length > 0) await gh(["issue", "edit", String(number), "--repo", repo, ...edits]);
