@@ -49,7 +49,6 @@ export function FilterBar({
   filters,
   sort,
   options,
-  board,
   onOpen,
   onReverse,
   onReset,
@@ -59,8 +58,6 @@ export function FilterBar({
   filters: Filters;
   sort: Sort;
   options: Record<FilterId, MenuOption[]>;
-  // Name of the GitHub project behind the columns; null when there is none to choose from.
-  board: string | null;
   onOpen(id: string, button: View | null): void;
   onReverse(): void;
   onReset(): void;
@@ -84,15 +81,6 @@ export function FilterBar({
       })}
       {filtering ? <TextAction theme={theme} label="Clear filters" accessibilityLabel="Clear all filters" onPress={onReset} /> : null}
       {compact ? null : <View style={{ flex: 1 }} />}
-      {board ? (
-        <MenuButton
-          theme={theme}
-          icon="SquareKanban"
-          label={board}
-          accessibilityLabel="Choose the GitHub project behind the columns"
-          onOpen={(button) => onOpen("board", button)}
-        />
-      ) : null}
       <MenuButton
         theme={theme}
         label={`Sort: ${SORTS.find((s) => s.id === sort.by)!.label}`}

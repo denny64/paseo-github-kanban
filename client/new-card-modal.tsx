@@ -53,6 +53,7 @@ export function NewCardModal({
     mutationFn: async (withAgent: boolean) => {
       const card = boardCard(await createCard({ repo, boardId, title, body, ...fields }), target.repo, target.project);
       onCreated(target.project, card);
+      if (!card.onBoard) toast.error(`Created #${card.number}, but couldn't add it to this GitHub project.`);
       setTitle("");
       setBody("");
       if (withAgent && picker.config) {

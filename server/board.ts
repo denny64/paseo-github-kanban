@@ -12,6 +12,7 @@ import type {
 } from "../shared/board";
 import { ARCHIVED_LABEL, type ColumnId, columnFor, KANBAN_LABELS, labelChanges, statusForColumn } from "../shared/columns";
 import { editFlags } from "../shared/edit";
+import { openBoards, type RawProject } from "../shared/projects";
 import { setTask } from "../shared/tasks";
 import { gh, graphql } from "./gh";
 
@@ -97,6 +98,7 @@ function toCard(raw: RawIssue, fields: RawFields, boardId: string | null): Card 
       hasOpenPullRequest: raw.closedByPullRequestsReferences.nodes.some((pr) => pr.state === "OPEN"),
       status: boardId ? (item?.fieldValueByName?.name ?? null) : undefined,
     }),
+    onBoard: !boardId || !!item,
     labels: raw.labels.nodes.filter((label) => !KANBAN_LABELS.includes(label.name) && label.name !== ARCHIVED_LABEL),
     assignees: raw.assignees.nodes.map((assignee) => assignee.login),
     type: raw.issueType,
@@ -108,18 +110,43 @@ function toCard(raw: RawIssue, fields: RawFields, boardId: string | null): Card 
   };
 }
 
-// Your open GitHub projects. Empty when gh may not read them: the board then uses labels.
+const PROJECT = "id title closed owner { ... on User { login } ... on Organization { login } }";
+
+// The open GitHub projects you can use: your own, those of your organizations, and
+// those linked to a repo you work on. Empty when gh may not read them: the board then uses labels.
 export async function listBoards(): Promise<RpcOutput<typeof listBoardsRpc>> {
-  try {
-    const { viewer } = await graphql<{
-      viewer: { projectsV2: Nodes<{ id: string; title: string; closed: boolean } | null> };
-    }>("query { viewer { projectsV2(first: 50) { nodes { id title closed } } } }");
-    const open = viewer.projectsV2.nodes.filter((board) => board && !board.closed);
-    return { boards: open.map((board) => ({ id: board!.id, title: board!.title })) };
-  } catch (error) {
-    if (/scope/i.test(error instanceof Error ? error.message : "")) return { boards: [] };
+  type Projects = { projectsV2: Nodes<RawProject | null> } | null;
+  const noScope = (error: unknown) => {
+    if (/scope/i.test(error instanceof Error ? error.message : "")) return null;
     throw error;
-  }
+  };
+  const [own, shared] = await Promise.all([
+    graphql<{ viewer: { login: string } & NonNullable<Projects> }>(
+      `query { viewer { login projectsV2(first: 50) { nodes { ${PROJECT} } } } }`,
+    ).catch(noScope),
+    // One organization can refuse access (single sign-on) while the rest is fine.
+    // ponytail: looks at the 100 repos pushed to last; paginate if a shared project is missed.
+    graphql<{ viewer: { organizations: Nodes<Projects>; repositories: Nodes<Projects> } }>(
+      `query {
+        viewer {
+          organizations(first: 20) { nodes { projectsV2(first: 50) { nodes { ${PROJECT} } } } }
+          repositories(
+            first: 100
+            affiliations: [OWNER, COLLABORATOR, ORGANIZATION_MEMBER]
+            ownerAffiliations: [OWNER, COLLABORATOR, ORGANIZATION_MEMBER]
+            orderBy: { field: PUSHED_AT, direction: DESC }
+          ) { nodes { projectsV2(first: 10) { nodes { ${PROJECT} } } } }
+        }
+      }`,
+      {},
+      { partial: true },
+    ).catch(noScope),
+  ]);
+  if (!own) return { boards: [] };
+  const others = [...(shared?.viewer?.organizations?.nodes ?? []), ...(shared?.viewer?.repositories?.nodes ?? [])];
+  return {
+    boards: openBoards([...own.viewer.projectsV2.nodes, ...others.flatMap((o) => o?.projectsV2?.nodes ?? [])], own.viewer.login),
+  };
 }
 
 export async function loadBoard(
@@ -243,18 +270,19 @@ async function readStatusField(boardId: string): Promise<StatusField> {
   return node.field as StatusField;
 }
 
+async function addToBoard(issue: RawIssue, boardId: string): Promise<string> {
+  const added = await graphql<{ addProjectV2ItemById: { item: { id: string } } }>(
+    `mutation($board: ID!, $issue: ID!) {
+      addProjectV2ItemById(input: { projectId: $board, contentId: $issue }) { item { id } }
+    }`,
+    { board: boardId, issue: issue.id },
+  );
+  return added.addProjectV2ItemById.item.id;
+}
+
 // Sets the issue's Status on the project, adding the issue to it first if needed.
 async function setStatus(issue: RawIssue, boardId: string, fieldId: string, optionId: string): Promise<void> {
-  let item = issue.projectItems?.nodes.find((node) => node.project.id === boardId)?.id;
-  if (!item) {
-    const added = await graphql<{ addProjectV2ItemById: { item: { id: string } } }>(
-      `mutation($board: ID!, $issue: ID!) {
-        addProjectV2ItemById(input: { projectId: $board, contentId: $issue }) { item { id } }
-      }`,
-      { board: boardId, issue: issue.id },
-    );
-    item = added.addProjectV2ItemById.item.id;
-  }
+  const item = issue.projectItems?.nodes.find((node) => node.project.id === boardId)?.id ?? (await addToBoard(issue, boardId));
   await graphql(
     `mutation($board: ID!, $item: ID!, $field: ID!, $option: String!) {
       updateProjectV2ItemFieldValue(
@@ -283,7 +311,8 @@ export async function createCard(
     boardId
       ? readStatusField(boardId).then((field) => {
           const option = statusForColumn(field.options, "todo");
-          return option && setStatus(issue, boardId, field.id, option.id);
+          // Without a To do option it still belongs on the board.
+          return option ? setStatus(issue, boardId, field.id, option.id) : addToBoard(issue, boardId).then(() => {});
         })
       : null,
   ]);

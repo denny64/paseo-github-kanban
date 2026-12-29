@@ -18,6 +18,8 @@ export const cardSchema = z.object({
   body: z.string(),
   url: z.string(),
   column: columnIdSchema,
+  // Whether the issue is in the chosen GitHub project; always true without one.
+  onBoard: z.boolean(),
   // Non-kanban labels only; the kanban labels are expressed by `column`.
   labels: z.array(z.object({ name: z.string(), color: z.string() })),
   assignees: z.array(z.string()),
@@ -43,7 +45,8 @@ export type Fields = z.infer<typeof fieldsSchema>;
 export const listBoardsRpc = defineRpc({
   name: "boards.list",
   input: z.object({}),
-  output: z.object({ boards: z.array(z.object({ id: z.string(), title: z.string() })) }),
+  // `owner` is null for your own projects.
+  output: z.object({ boards: z.array(z.object({ id: z.string(), title: z.string(), owner: z.string().nullable() })) }),
 });
 
 export const loadBoardRpc = defineRpc({

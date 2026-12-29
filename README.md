@@ -21,18 +21,18 @@ This plugin needs:
 
 ## How the board maps to GitHub
 
-The columns follow the **Status** field of one of your GitHub projects (Projects v2):
+Pick a GitHub project (Projects v2) next to **Issues** at the top. The board then shows the issues in that project, and the columns follow its **Status** field:
 
 | Column      | GitHub issue |
 | ----------- | ------------ |
-| To do       | Open, with any other status, or not in the project yet |
+| To do       | Open, with any other status                            |
 | In progress | Open, with a status like "In Progress" |
 | In review   | Open, with an open pull request that closes it, or a status like "In Review" |
 | Done        | Closed as completed |
 
-If you have one open project, the board uses it. With more, pick one in the bar above the board. Moving a card sets its Status, and adds the issue to the project if it isn't there yet. To drop cards on **In review**, the Status field needs an "In Review" option.
+The list has your own projects, those of your organizations, and those linked to a repo you work on. If you own one open project, the board starts with it. Switching clears the filters. Only issues from repos that are a project in Paseo can be shown; the line below the title says how many open issues of those repos are not on the board. Moving a card sets its Status, and a new issue is added to the project. To drop cards on **In review**, the Status field needs an "In Review" option.
 
-Without a project, or when you pick **Kanban labels**, the labels `kanban:in-progress` and `kanban:in-review` decide the column.
+Without a project, or when you pick **All issues, by kanban label**, every issue is shown and the labels `kanban:in-progress` and `kanban:in-review` decide the column.
 
 Drag a card to another column to move it. On touch screens, long-press it first, and on a phone drop it on the column tabs. You can also use the buttons in the card view. Moving a card changes its status or label, or closes or reopens the issue. You can manage the same board from GitHub, the `gh` CLI, or an agent. Columns keep a minimum width; when they don't fit, the board scrolls sideways, also while you drag.
 
@@ -92,7 +92,6 @@ After the daemon restarts, a due start waits until the board loads or any agent 
 - The board shows up to 500 open issues and the 30 most recently closed ones.
 - Dragging moves a card between columns but not within one, because GitHub issues have no manual order.
 - Priority and type only show for repos that have them on GitHub.
-- Only projects you own can be picked, not those of an organization.
 - While a card has an open pull request, it stays in **In review**. Dragging it to another column won't stick until the pull request is merged or closed.
 
 ## Development

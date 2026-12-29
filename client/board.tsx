@@ -25,7 +25,7 @@ import {
   TypeTag,
 } from "./controls";
 import { type CardDrag, DragOverlay, Draggable, useCardDrag } from "./drag";
-import { FILTER_IDS, FilterBar, filterOptions } from "./filter-bar";
+import { FILTER_IDS, FilterBar, filterOptions, MenuButton } from "./filter-bar";
 import { ListView } from "./list-view";
 import { Menu, type MenuOption, useMenu } from "./menu";
 import { NewCardModal } from "./new-card-modal";
@@ -74,6 +74,7 @@ export function BoardSurface({ theme, layout, navigation }: PluginSurfaceProps) 
 
   const gitHubBoards = useGitHubBoards();
   const projectBoards = gitHubBoards.data?.boards ?? [];
+  const ownBoards = projectBoards.filter((b) => b.owner === null);
   // Your saved GitHub project, or without a choice your only one. Undefined until that's known.
   // It stays unknown when loading them fails: falling back to labels would show the wrong columns.
   const boardId: string | null | undefined =
@@ -81,7 +82,11 @@ export function BoardSurface({ theme, layout, navigation }: PluginSurfaceProps) 
       ? undefined
       : prefs.board === LABELS
         ? null
-        : (projectBoards.find((b) => b.id === prefs.board) ?? (projectBoards.length === 1 ? projectBoards[0] : null))?.id ?? null;
+        : (projectBoards.find((b) => b.id === prefs.board) ?? (ownBoards.length === 1 ? ownBoards[0] : null))?.id ?? null;
+  // Save the automatic choice, or a second project would send you back to labels.
+  useEffect(() => {
+    if (prefsReady && boardId && prefs.board === null) updatePrefs({ board: boardId });
+  }, [prefsReady, boardId, prefs.board]);
 
   // ponytail: one gh round trip per repo per refresh, so the board polls every
   // 5 min instead of every minute; move to a single GraphQL query if that bites.
@@ -110,8 +115,20 @@ export function BoardSurface({ theme, layout, navigation }: PluginSurfaceProps) 
   const menu = useMenu(drag.rootRef);
   const [boardWidth, setBoardWidth] = useState(0);
 
-  const options = useMemo(() => filterOptions(boards.repos, boards.cards), [boards.repos, boards.cards]);
-  const shown = useMemo(() => boards.cards.filter((card) => matches(card, filters)), [boards.cards, filters]);
+  const cards = useMemo(() => boards.cards.filter((card) => card.onBoard), [boards.cards]);
+  // Open issues you'd otherwise lose sight of: they aren't in the chosen project.
+  const elsewhere = boards.cards.filter((card) => !card.onBoard && card.column !== "done").length;
+  // A project often covers a few of your repos; the rest would only fill the filters.
+  const repos = useMemo(
+    () =>
+      boardId
+        ? boards.repos.filter(({ repo: { nameWithOwner } }) =>
+            filters.repos.includes(nameWithOwner) || cards.some((card) => card.repo.nameWithOwner === nameWithOwner))
+        : boards.repos,
+    [boardId, boards.repos, cards, filters.repos],
+  );
+  const options = useMemo(() => filterOptions(repos, cards), [repos, cards]);
+  const shown = useMemo(() => cards.filter((card) => matches(card, filters)), [cards, filters]);
   const byColumn = useMemo(() => {
     const groups = new Map<ColumnId, BoardCard[]>(COLUMNS.map((c) => [c.id, []]));
     for (const card of shown) groups.get(card.column)!.push(card);
@@ -134,7 +151,8 @@ export function BoardSurface({ theme, layout, navigation }: PluginSurfaceProps) 
         paddingTop: layout.compact ? 12 : 20,
         paddingBottom: 12,
       },
-      titleBlock: { flexShrink: 1, gap: 2 },
+      // On a phone a long board name is cut off instead of pushing the buttons down.
+      titleBlock: layout.compact ? { flex: 1, minWidth: 0 } : { flexShrink: 1, gap: 2 },
       title: { color: theme.colors.foreground, fontSize: layout.compact ? 18 : 20, fontWeight: "600" as const },
       muted: { color: theme.colors.foregroundMuted, fontSize: 12 },
       spacer: { flex: 1 },
@@ -300,9 +318,13 @@ export function BoardSurface({ theme, layout, navigation }: PluginSurfaceProps) 
     }
     if (id === "board") {
       return {
-        options: [...projectBoards.map((b) => ({ value: b.id, label: b.title })), { value: LABELS, label: "Kanban labels, no project" }],
+        options: [
+          ...projectBoards.map((b) => ({ value: b.id, label: b.owner ? `${b.title} (${b.owner})` : b.title })),
+          { value: LABELS, label: "All issues, by kanban label" },
+        ],
         selected: [boardId ?? LABELS],
-        onSelect: (value) => updatePrefs({ board: value }),
+        // Another project has other repos and labels, so filters would only hide its cards.
+        onSelect: (value) => value !== (boardId ?? LABELS) && updatePrefs({ board: value, filters: NO_FILTERS }),
       };
     }
     if (id === "card-labels" && card && cardFields) {
@@ -320,25 +342,42 @@ export function BoardSurface({ theme, layout, navigation }: PluginSurfaceProps) 
   // Some repos loaded and some didn't: say which and why, without hiding the rest.
   const skipped = boards.repos.length > 0 ? boards.failed : [];
 
+  const canSwitch = boardId !== undefined && projectBoards.length > 0;
+  const summary =
+    boards.repos.length > 0 ? (
+      <Text style={styles.muted}>
+        {shown.length === cards.length ? shown.length : `${shown.length} of ${cards.length}`}{" "}
+        {cards.length === 1 ? "issue" : "issues"} · {repos.length} {repos.length === 1 ? "repo" : "repos"}
+        {elsewhere > 0 ? ` · ${elsewhere} open not on this board` : ""}
+      </Text>
+    ) : null;
+
   return (
     <View ref={drag.rootRef} style={styles.screen}>
       <View style={styles.header}>
         <View style={styles.titleBlock}>
           <View accessibilityLabel="GitHub issues" style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
             <GitHubIcon size={layout.compact ? 18 : 20} color={theme.colors.foreground} />
-            <Text style={styles.title} numberOfLines={1}>
-              Issues
-            </Text>
+            {layout.compact && canSwitch ? null : (
+              <Text style={styles.title} numberOfLines={1}>
+                Issues
+              </Text>
+            )}
+            {canSwitch ? (
+              <View style={{ flexShrink: 1, minWidth: 0 }}>
+                <MenuButton
+                  theme={theme}
+                  icon={layout.compact ? undefined : "SquareKanban"}
+                  label={projectBoards.find((b) => b.id === boardId)?.title ?? "All issues"}
+                  accessibilityLabel="Switch board"
+                  onOpen={(button) => menu.open("board", button)}
+                />
+              </View>
+            ) : null}
           </View>
-          {boards.repos.length > 0 ? (
-            <Text style={styles.muted}>
-              {shown.length === boards.cards.length ? shown.length : `${shown.length} of ${boards.cards.length}`}{" "}
-              {boards.cards.length === 1 ? "issue" : "issues"} · {boards.repos.length}{" "}
-              {boards.repos.length === 1 ? "repo" : "repos"}
-            </Text>
-          ) : null}
+          {layout.compact ? null : summary}
         </View>
-        <View style={styles.spacer} />
+        {layout.compact ? null : <View style={styles.spacer} />}
         <ViewToggle theme={theme} view={view} onChange={(next) => updatePrefs({ view: next })} />
         <Button
           theme={theme}
@@ -349,12 +388,15 @@ export function BoardSurface({ theme, layout, navigation }: PluginSurfaceProps) 
         />
         <Button
           theme={theme}
-          label="New issue"
+          // On a phone the board's name needs the room.
+          label={layout.compact ? undefined : "New issue"}
+          accessibilityLabel="New issue"
           icon="Plus"
           primary
           disabled={boards.repos.length === 0}
           onPress={() => setCreating(true)}
         />
+        {layout.compact ? <View style={{ width: "100%" }}>{summary}</View> : null}
       </View>
 
       {skipped.length > 0 ? (
@@ -370,7 +412,6 @@ export function BoardSurface({ theme, layout, navigation }: PluginSurfaceProps) 
           filters={filters}
           sort={sort}
           options={options}
-          board={projectBoards.length > 0 ? (projectBoards.find((b) => b.id === boardId)?.title ?? "Kanban labels") : null}
           onOpen={menu.open}
           onReverse={() => updatePrefs({ sort: { ...sort, reverse: !sort.reverse } })}
           onReset={() => updatePrefs({ filters: NO_FILTERS })}
@@ -385,7 +426,11 @@ export function BoardSurface({ theme, layout, navigation }: PluginSurfaceProps) 
           open={creating}
           targets={boards.repos}
           boardId={boardId ?? null}
-          defaultProjectId={filters.repos.length === 1 ? boards.repos.find((r) => r.repo.nameWithOwner === filters.repos[0])?.project.projectId : undefined}
+          // A repo that is on this board, not just the first one in Paseo.
+          defaultProjectId={
+            (filters.repos.length === 1 ? repos.find((r) => r.repo.nameWithOwner === filters.repos[0]) : boardId ? repos[0] : undefined)?.project
+              .projectId
+          }
           onOpenChange={setCreating}
           onCreated={putCard}
           onAgentStarted={agentStarted}
