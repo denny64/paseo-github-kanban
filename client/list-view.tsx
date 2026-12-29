@@ -9,13 +9,13 @@ import {
   LANE_COLOR,
   fieldsLabel,
   PriorityTag,
-  RepoTag,
   ScheduleBadge,
   TaskProgress,
   TextAction,
   type Theme,
   TypeTag,
 } from "./controls";
+import { RepoTag } from "./repo-icon";
 import { type BoardCard, cardRef, repoName } from "./use-boards";
 
 // Every card on one scrolling page, grouped by column in board order.
@@ -179,7 +179,7 @@ function ListRow({
             <TaskProgress theme={theme} body={card.body} />
           </View>
           <View style={{ width: 160, flexDirection: "row" }}>
-            <RepoTag theme={theme} name={repoName(card)} />
+            <RepoTag theme={theme} project={card.project} name={repoName(card)} />
           </View>
           <Text style={[muted, { width: 48, textAlign: "right", fontVariant: ["tabular-nums"] }]} numberOfLines={1}>
             {age}

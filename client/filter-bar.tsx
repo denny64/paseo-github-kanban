@@ -3,8 +3,9 @@ import { useRef } from "react";
 import { Pressable, Text, View } from "react-native";
 import type { Card } from "../shared/board";
 import { type FilterId, type Filters, NONE, type Sort, SORTS } from "../shared/filters";
-import { githubColor, IconButton, repoColor, TextAction, type Theme, typeColor } from "./controls";
+import { IconButton, PriorityTag, TextAction, type Theme, TypeTag } from "./controls";
 import type { MenuOption } from "./menu";
+import { RepoIcon } from "./repo-icon";
 import type { BoardRepo } from "./use-boards";
 
 const TITLES: Record<FilterId, string> = { repos: "Repo", types: "Type", priorities: "Priority", labels: "Label" };
@@ -12,19 +13,31 @@ export const FILTER_IDS = Object.keys(TITLES) as FilterId[];
 
 const shortRepo = (nameWithOwner: string) => nameWithOwner.split("/")[1] ?? nameWithOwner;
 
+// Keeps "No type" lined up with the options that have an icon.
+const NO_ICON = <View style={{ width: 16 }} />;
+
 // What each filter offers: everything the repos define, once per name.
 export function filterOptions(repos: readonly BoardRepo[], cards: readonly Card[]): Record<FilterId, MenuOption[]> {
-  const unique = (options: { name: string; color: string }[], color: (value: string, name: string) => string): MenuOption[] =>
-    [...new Map(options.map((o) => [o.name, { value: o.name, label: o.name, color: color(o.color, o.name) }])).values()];
+  const unique = <T extends { name: string; color: string }>(options: T[], look: (option: T) => Partial<MenuOption>): MenuOption[] =>
+    [...new Map(options.map((o) => [o.name, { value: o.name, label: o.name, ...look(o) }])).values()];
   const used = new Set(cards.flatMap((card) => card.labels.map((label) => label.name)));
   return {
     repos: repos
-      .map(({ repo }) => ({ value: repo.nameWithOwner, label: shortRepo(repo.nameWithOwner), color: repoColor(shortRepo(repo.nameWithOwner)) }))
+      .map(({ repo, project }) => {
+        const name = shortRepo(repo.nameWithOwner);
+        return { value: repo.nameWithOwner, label: name, icon: <RepoIcon project={project} name={name} /> };
+      })
       .sort((a, b) => a.label.localeCompare(b.label)),
-    types: [...unique(repos.flatMap((r) => r.fields.types), (color, name) => typeColor({ name, color })), { value: NONE, label: "No type" }],
-    priorities: [...unique(repos.flatMap((r) => r.fields.priorities), githubColor), { value: NONE, label: "No priority" }],
+    types: [
+      ...unique(repos.flatMap((r) => r.fields.types), (type) => ({ icon: <TypeTag type={type} /> })),
+      { value: NONE, label: "No type", icon: NO_ICON },
+    ],
+    priorities: [
+      ...unique(repos.flatMap((r) => r.fields.priorities), (priority) => ({ icon: <PriorityTag priority={priority} /> })),
+      { value: NONE, label: "No priority", icon: NO_ICON },
+    ],
     // GitHub gives every repo a set of default labels; only offer the ones on a card.
-    labels: unique(repos.flatMap((r) => r.fields.labels).filter((l) => used.has(l.name)), (hex) => `#${hex}`).sort((a, b) =>
+    labels: unique(repos.flatMap((r) => r.fields.labels).filter((l) => used.has(l.name)), ({ color }) => ({ color: `#${color}` })).sort((a, b) =>
       a.label.localeCompare(b.label),
     ),
   };

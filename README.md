@@ -44,7 +44,7 @@ To clear out Done, use the archive button on a done card or **Clear** in the Don
 
 ## Filters and sorting
 
-Cards show their priority, type, labels and how far their task list is. The bar above the board filters on repo, type, priority and label, and sorts by priority, last update, creation date or repo, in either direction. Paseo remembers your choices. Done is sorted by last update when you sort by priority.
+Cards show their project's icon from Paseo (a coloured letter for a project without one), type, priority, labels and how far their task list is. The bar above the board filters on repo, type, priority and label, and sorts by priority, last update, creation date or repo, in either direction. Paseo remembers your choices. Done is sorted by last update when you sort by priority.
 
 **Type** is GitHub's issue type. **Priority** is the issue field with that name; its options are ranked in the order they have on GitHub.
 
@@ -58,7 +58,7 @@ When a pull request will close the issue, the card view shows it with its checks
 
 ## List view
 
-The toggle in the header switches between the board and a **list view**. Priority and type are icons in both, with the type icons styled after Jira: a blue tick box for a task, a green bookmark for a feature and a red bug. The list shows every card on one page, grouped by column, with its repo, labels, assignee and last update. Paseo remembers which view you chose.
+The toggle in the header switches between the board and a **list view**. Priority and type are icons in both, with the type icons styled after Jira: a blue tick box for a task, a green bookmark for a feature and a red bug. Low priority is a blue arrow, as in Jira. The filters use the same icons. The list shows every card on one page, grouped by column, with its repo, labels, assignee and last update. Paseo remembers which view you chose.
 
 ## Starting an agent
 

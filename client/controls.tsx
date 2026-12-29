@@ -23,7 +23,7 @@ const GITHUB_COLORS: Record<string, string> = {
   PINK: "#ec4899",
   PURPLE: "#8b5cf6",
 };
-export const githubColor = (name: string) => GITHUB_COLORS[name] ?? GITHUB_COLORS.GRAY;
+const githubColor = (name: string) => GITHUB_COLORS[name] ?? GITHUB_COLORS.GRAY;
 
 export function Button({
   theme,
@@ -136,6 +136,9 @@ export function LabelPill({ theme, name, color }: { theme: Theme; name: string; 
 }
 
 const PRIORITY_ICONS: Record<string, string> = { urgent: "CircleAlert", high: "ChevronsUp", medium: "Equal", low: "ChevronDown" };
+// Low is blue, as in Jira; the others keep GitHub's colour.
+const priorityColor = (priority: { name: string; color: string }) =>
+  priority.name.toLowerCase() === "low" ? "#2684ff" : githubColor(priority.color);
 
 // Types look like they do in Jira: a blue tick box for a task, a green bookmark
 // for a feature and red for a bug. Other types keep GitHub's colour.
@@ -147,26 +150,26 @@ const TYPE_TILES: Record<string, { svg: string }> = {
   task: tile(TYPE_COLORS.task, '<path d="M4.2 8.3l2.6 2.6 5-5.6" fill="none" stroke="#ffffff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>'),
   feature: tile(TYPE_COLORS.feature, '<path d="M5 3.5h6a.5.5 0 0 1 .5.5v8.5L8 9.6l-3.5 2.9V4a.5.5 0 0 1 .5-.5z" fill="#ffffff"/>'),
 };
-export const typeColor = (type: { name: string; color: string }) => TYPE_COLORS[type.name.toLowerCase()] ?? githubColor(type.color);
+const typeColor = (type: { name: string; color: string }) => TYPE_COLORS[type.name.toLowerCase()] ?? githubColor(type.color);
 
 // Priority and type are only icons, so rows and cards add this to their own label.
 export const fieldsLabel = (card: Card) =>
   [card.priority && `${card.priority.name} priority`, card.type?.name].filter(Boolean).map((part) => `, ${part}`).join("");
 
-export function PriorityTag({ priority }: { priority: NonNullable<Card["priority"]> }) {
+export function PriorityTag({ priority }: { priority: { name: string; color: string } }) {
   return (
     <View accessibilityLabel={`${priority.name} priority`}>
-      <Icon name={PRIORITY_ICONS[priority.name.toLowerCase()] ?? "Flag"} size={16} color={githubColor(priority.color)} />
+      <Icon name={PRIORITY_ICONS[priority.name.toLowerCase()] ?? "Flag"} size={16} color={priorityColor(priority)} />
     </View>
   );
 }
 
-export function TypeTag({ type }: { type: NonNullable<Card["type"]> }) {
+export function TypeTag({ type, size = 16 }: { type: { name: string; color: string }; size?: number }) {
   const name = type.name.toLowerCase();
   const tileIcon = TYPE_TILES[name];
   return (
     <View accessibilityLabel={type.name}>
-      {tileIcon ? <Icon icon={tileIcon} size={16} color={typeColor(type)} /> : <Icon name={name === "bug" ? "Bug" : "CircleDot"} size={16} color={typeColor(type)} />}
+      {tileIcon ? <Icon icon={tileIcon} size={size} color={typeColor(type)} /> : <Icon name={name === "bug" ? "Bug" : "CircleDot"} size={size} color={typeColor(type)} />}
     </View>
   );
 }
@@ -180,39 +183,6 @@ export function TaskProgress({ theme, body }: { theme: Theme; body: string }) {
       <Icon name="ListChecks" size={13} color={theme.colors.foregroundMuted} />
       <Text style={{ color: theme.colors.foregroundMuted, fontSize: 12, fontVariant: ["tabular-nums"] }} selectable={false}>
         {done}/{total}
-      </Text>
-    </View>
-  );
-}
-
-// Muted hues that read on light and dark themes; a repo always gets the same one.
-const REPO_COLORS = ["#8b5cf6", "#3b82f6", "#06b6d4", "#10b981", "#84cc16", "#f59e0b", "#f97316", "#ec4899"];
-
-export function repoColor(name: string): string {
-  let hash = 0;
-  for (const char of name) hash = (hash * 31 + char.charCodeAt(0)) | 0;
-  return REPO_COLORS[Math.abs(hash) % REPO_COLORS.length];
-}
-
-// A card's repo: squarer than a label pill so the two read apart.
-export function RepoTag({ theme, name }: { theme: Theme; name: string }) {
-  return (
-    <View
-      style={{
-        flexDirection: "row",
-        alignItems: "center",
-        flexShrink: 1,
-        gap: 5,
-        paddingHorizontal: 6,
-        paddingVertical: 2,
-        borderRadius: 4,
-        borderWidth: 1,
-        borderColor: theme.colors.border,
-      }}
-    >
-      <View style={{ width: 7, height: 7, borderRadius: 2, backgroundColor: repoColor(name) }} />
-      <Text style={{ flexShrink: 1, color: theme.colors.foreground, fontSize: 11, fontWeight: "500" }} numberOfLines={1}>
-        {name}
       </Text>
     </View>
   );

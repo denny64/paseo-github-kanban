@@ -42,7 +42,7 @@ export function useGitHubBoards() {
 export const repoName = (card: BoardCard) => card.repo.nameWithOwner.split("/")[1];
 
 // GitHub's own cross-repo reference ("api#12"), for titles and messages. Tiles
-// and rows show "#12" next to a repo tag instead.
+// and rows show "#12" with the project icon instead.
 export function cardRef(card: BoardCard): string {
   return `${repoName(card)}#${card.number}`;
 }

@@ -5,10 +5,11 @@ import { type ReactNode, useRef, useState } from "react";
 import { KeyboardAvoidingView, Pressable, Text, View } from "react-native";
 import { type CardPatch, COLUMNS, type ColumnId, type Fields, type Option, type Schedule } from "../shared/board";
 import { timeAgo } from "../shared/time";
-import { Button, IconButton, inputStyle, LabelPill, RepoTag, ScheduleBadge, TaskProgress, type Theme } from "./controls";
+import { Button, IconButton, inputStyle, LabelPill, ScheduleBadge, TaskProgress, type Theme } from "./controls";
 import { IssueBody } from "./issue-body";
 import { IssueChats, useIssueChats } from "./issue-chats";
 import { PullRequests, usePulls } from "./pull-request";
+import { RepoTag } from "./repo-icon";
 import { type AgentGoal, useAgentComposer } from "./start-agent";
 import { type BoardCard, repoName } from "./use-boards";
 import { isWeb, useEscape } from "./web";
@@ -206,7 +207,7 @@ export function CardDetail({
       </Field>
       <Field theme={theme} label="Repo">
         <View style={{ flexDirection: "row" }}>
-          <RepoTag theme={theme} name={repoName(card)} />
+          <RepoTag theme={theme} project={card.project} name={repoName(card)} />
         </View>
       </Field>
       {board ? (
@@ -263,7 +264,7 @@ export function CardDetail({
           }}
         >
           <Text style={{ color: theme.colors.foregroundMuted, fontSize: 13 }}>#{card.number}</Text>
-          <RepoTag theme={theme} name={repoName(card)} />
+          <RepoTag theme={theme} project={card.project} name={repoName(card)} />
           <TaskProgress theme={theme} body={card.body} />
           <View style={{ flex: 1 }} />
           {!draft ? (

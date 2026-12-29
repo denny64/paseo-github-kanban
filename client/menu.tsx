@@ -1,11 +1,11 @@
 import { Icon, ScrollView } from "@getpaseo/plugin/client/react-native";
-import { type RefObject, useState } from "react";
+import { type ReactNode, type RefObject, useState } from "react";
 import { Pressable, Text, TextInput, View } from "react-native";
 import { CheckBox, inputStyle, type Theme } from "./controls";
 import { measure } from "./drag";
 import { useEscape } from "./web";
 
-export type MenuOption = { value: string; label: string; color?: string };
+export type MenuOption = { value: string; label: string; color?: string; icon?: ReactNode };
 export type OpenMenu = { id: string; x: number; y: number; rootWidth: number; rootHeight: number };
 
 const WIDTH = 260;
@@ -124,6 +124,7 @@ export function Menu({
                 })}
               >
                 {multiple ? <CheckBox theme={theme} checked={checked} /> : null}
+                {option.icon}
                 {option.color ? <View style={{ width: 8, height: 8, borderRadius: 4, backgroundColor: option.color }} /> : null}
                 <Text style={{ flex: 1, color: theme.colors.foreground, fontSize: 13 }} numberOfLines={1}>
                   {option.label}

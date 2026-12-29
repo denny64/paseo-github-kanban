@@ -18,7 +18,6 @@ import {
   LANE_COLOR,
   fieldsLabel,
   PriorityTag,
-  RepoTag,
   ScheduleBadge,
   TaskProgress,
   TextAction,
@@ -30,6 +29,7 @@ import { FILTER_IDS, FilterBar, filterOptions } from "./filter-bar";
 import { ListView } from "./list-view";
 import { Menu, type MenuOption, useMenu } from "./menu";
 import { NewCardModal } from "./new-card-modal";
+import { RepoIcon } from "./repo-icon";
 import type { AgentGoal } from "./start-agent";
 import {
   type BoardCard,
@@ -631,11 +631,10 @@ function CardTile({
       })}
     >
       <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
-        {card.type ? <TypeTag type={card.type} /> : null}
+        <RepoIcon project={card.project} name={repoName(card)} size={20} />
         <Text style={{ color: theme.colors.foregroundMuted, fontSize: 12 }} numberOfLines={1} selectable={false}>
           #{card.number}
         </Text>
-        <RepoTag theme={theme} name={repoName(card)} />
         <View style={{ flex: 1 }} />
         {schedule ? <ScheduleBadge theme={theme} schedule={schedule} /> : null}
         {onStartAgent && card.column !== "done" ? (
@@ -649,6 +648,7 @@ function CardTile({
         {card.title}
       </Text>
       <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", columnGap: 10, rowGap: 6 }}>
+        {card.type ? <TypeTag type={card.type} size={14} /> : null}
         {card.priority ? <PriorityTag priority={card.priority} /> : null}
         <TaskProgress theme={theme} body={card.body} />
         {card.labels.map((label) => (
