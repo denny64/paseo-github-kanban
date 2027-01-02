@@ -76,7 +76,7 @@ Plans are kept on the machine running the Paseo daemon, in `plugin-data/paseo-gi
 
 ## Filters and sorting
 
-Cards show their project's icon from Paseo (a coloured letter for a project without one), type, priority, labels and how far their task list is. **Filter** narrows the board down by project, type, priority and label; what is on shows above the board, each with a cross to take it off. **View** sorts by priority, last update, creation date or project, in either direction. Both menus stay open while you choose; press beside them or Escape to close them. Paseo remembers your choices. Done is sorted by last update when you sort by priority.
+Cards show their project's icon from Paseo (a coloured letter for a project without one), type, priority, labels and how far their task list is. **Filter** narrows the board down by project, type, priority and label. With a mouse there is a shortcut: click a project icon, type, priority or label on a card or row to filter on it, and again to take it off. The number on **Filter** is how many are on, and the cross beside it clears them. **View** sorts by priority, last update, creation date or project, in either direction. Both menus stay open while you choose; press beside them or Escape to close them. Paseo remembers your choices. Done is sorted by last update when you sort by priority.
 
 **Type** is GitHub's issue type. **Priority** is the issue field with that name; its options are ranked in the order they have on GitHub.
 

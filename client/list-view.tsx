@@ -22,6 +22,7 @@ import {
 } from "./controls";
 import { RightClick } from "./issue-menu";
 import { CardPull } from "./pull-request";
+import { QuickFilter, type QuickFilters } from "./quick-filter";
 import { RepoTag } from "./repo-icon";
 import { type BoardCard, cardRef, repoName } from "./use-boards";
 
@@ -39,6 +40,7 @@ export function ListView({
   onDoneMenu,
   onCreate,
   shows,
+  quick,
   planned,
   recurring,
 }: {
@@ -54,6 +56,7 @@ export function ListView({
   onDoneMenu(button: View | null): void;
   onCreate?(): void;
   shows(field: FieldId): boolean;
+  quick: QuickFilters;
   // The planned issues, above the rest.
   planned: ReactNode;
   // Keys of the cards that came from one.
@@ -101,6 +104,7 @@ export function ListView({
                       schedule={schedules.get(card.key)}
                       draft={drafts.get(card.key)}
                       shows={shows}
+                      quick={quick}
                       recurring={recurring.has(card.key)}
                       first={index === 0}
                       open={card.key === openKey}
@@ -126,6 +130,7 @@ function ListRow({
   schedule,
   draft,
   shows,
+  quick,
   recurring,
   first,
   open,
@@ -138,6 +143,7 @@ function ListRow({
   schedule?: Schedule;
   draft?: DraftStatus;
   shows(field: FieldId): boolean;
+  quick: QuickFilters;
   recurring: boolean;
   first: boolean;
   open: boolean;
@@ -168,8 +174,8 @@ function ListRow({
     >
       {/* Fixed slots, also when empty, so every row lines up. */}
       <View style={{ flexDirection: "row", gap: 6 }}>
-        {shows("priority") ? <View style={{ width: 16 }}>{card.priority ? <PriorityTag priority={card.priority} /> : null}</View> : null}
-        {shows("type") ? <View style={{ width: 16 }}>{card.type ? <TypeTag type={card.type} /> : null}</View> : null}
+        {shows("priority") ? <View style={{ width: 16 }}>{card.priority ? <QuickFilter quick={quick} id="priorities" value={card.priority.name} name={`${card.priority.name} priority`}><PriorityTag priority={card.priority} /></QuickFilter> : null}</View> : null}
+        {shows("type") ? <View style={{ width: 16 }}>{card.type ? <QuickFilter quick={quick} id="types" value={card.type.name} name={card.type.name}><TypeTag type={card.type} /></QuickFilter> : null}</View> : null}
       </View>
       {compact ? (
         <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
@@ -200,7 +206,9 @@ function ListRow({
             </Text>
             {recurring ? <RecurringMark theme={theme} /> : null}
             {(shows("labels") ? card.labels : []).slice(0, 2).map((label) => (
-              <LabelPill key={label.name} theme={theme} name={label.name} color={label.color} />
+              <QuickFilter key={label.name} quick={quick} id="labels" value={label.name} name={label.name} round>
+                <LabelPill theme={theme} name={label.name} color={label.color} />
+              </QuickFilter>
             ))}
             {shows("labels") && card.labels.length > 2 ? <Text style={muted}>+{card.labels.length - 2}</Text> : null}
           </View>
@@ -224,7 +232,9 @@ function ListRow({
           ) : null}
           {shows("project") ? (
             <View style={{ width: 160, flexDirection: "row" }}>
-              <RepoTag theme={theme} project={card.project} name={repoName(card)} />
+              <QuickFilter quick={quick} id="repos" value={card.repo.nameWithOwner} name={repoName(card)}>
+                <RepoTag theme={theme} project={card.project} name={repoName(card)} />
+              </QuickFilter>
             </View>
           ) : null}
           {shows("updated") ? (

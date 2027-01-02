@@ -1,12 +1,13 @@
-import { Icon, ScrollView } from "@getpaseo/plugin/client/react-native";
-import { type ReactNode, useContext, useRef } from "react";
+import { Icon } from "@getpaseo/plugin/client/react-native";
+import { type ReactNode, useContext, useEffect, useRef } from "react";
 import { Pressable, Text, View } from "react-native";
 import type { Card } from "../shared/board";
 import { type FilterId, type Filters, NONE } from "../shared/filters";
-import { PriorityTag, TextAction, type Theme, Touch, TOUCH_SIZE, TypeTag } from "./controls";
+import { PriorityTag, type Theme, Touch, TOUCH_SIZE, TypeTag } from "./controls";
 import type { MenuOption } from "./menu";
 import { RepoIcon } from "./repo-icon";
 import type { BoardRepo } from "./use-boards";
+import { setTooltip } from "./web";
 
 const TITLES: Record<FilterId, string> = { repos: "Project", types: "Type", priorities: "Priority", labels: "Label" };
 export const FILTER_IDS = Object.keys(TITLES) as FilterId[];
@@ -54,85 +55,40 @@ export const filterMenu = (filters: Filters, options: Record<FilterId, MenuOptio
 
 const nameOf = (options: readonly MenuOption[], value: string) => options.find((option) => option.value === value)?.label ?? value;
 
-// Opens a menu, from the top of the board. On a phone only the icon fits.
-export function ToolButton({ theme, compact, icon, label, count = 0, onOpen }: { theme: Theme; compact: boolean; icon: string; label: string; count?: number; onOpen(button: View | null): void }) {
+// Opens a menu, from the top of the board. On a phone only the icon fits. With a count
+// there is a cross beside it that takes everything off.
+export function ToolButton({ theme, compact, icon, label, count = 0, onOpen, onClear }: { theme: Theme; compact: boolean; icon: string; label: string; count?: number; onOpen(button: View | null): void; onClear?(): void }) {
   const ref = useRef<View>(null);
+  const clearRef = useRef<View>(null);
   const on = count > 0;
+  const clearLabel = `Clear ${count === 1 ? "the filter" : `all ${count} filters`}`;
+  useEffect(() => setTooltip(clearRef.current, clearLabel), [clearLabel, on]);
+  const box = (pressed: boolean) => ({
+    flexDirection: "row" as const,
+    alignItems: "center" as const,
+    justifyContent: "center" as const,
+    paddingVertical: 8,
+    backgroundColor: theme.colors.surface2,
+    opacity: pressed ? 0.8 : 1,
+  });
   return (
-    <Pressable
-      ref={ref}
-      accessibilityRole="button"
-      accessibilityLabel={on ? `${label}: ${count}` : label}
-      onPress={() => onOpen(ref.current)}
-      style={({ pressed }) => ({
-        flexDirection: "row",
-        alignItems: "center",
-        justifyContent: "center",
-        gap: 6,
-        ...(compact ? { minWidth: TOUCH_SIZE, minHeight: TOUCH_SIZE } : {}),
-        paddingHorizontal: compact ? 8 : 12,
-        paddingVertical: 8,
-        borderRadius: 8,
-        backgroundColor: theme.colors.surface2,
-        opacity: pressed ? 0.8 : 1,
-      })}
-    >
-      <Icon name={icon} size={compact ? 18 : 14} color={on ? theme.colors.accent : theme.colors.foreground} />
-      {compact ? null : <Text style={{ color: theme.colors.foreground, fontSize: 13, fontWeight: "500" }}>{label}</Text>}
-      {on ? <Text style={{ color: theme.colors.accent, fontSize: 12, fontWeight: "600", fontVariant: ["tabular-nums"] }}>{count}</Text> : null}
-    </Pressable>
-  );
-}
-
-// The filters that are on, each with a cross to take it off. Nothing without filters.
-export function ActiveFilters({
-  theme,
-  compact,
-  filters,
-  options,
-  onRemove,
-  onReset,
-}: {
-  theme: Theme;
-  compact: boolean;
-  filters: Filters;
-  options: Record<FilterId, MenuOption[]>;
-  onRemove(id: FilterId, value: string): void;
-  onReset(): void;
-}) {
-  const on = FILTER_IDS.flatMap((id) => filters[id].map((value) => ({ id, value, name: nameOf(options[id], value) })));
-  if (on.length === 0) return null;
-  return (
-    <ScrollView
-      horizontal
-      showsHorizontalScrollIndicator={false}
-      style={{ flexGrow: 0, flexShrink: 0 }}
-      contentContainerStyle={{ alignItems: "center", gap: 6, paddingHorizontal: compact ? 16 : 24, paddingBottom: 10 }}
-    >
-      {on.map(({ id, value, name }) => (
-        <Pressable
-          key={`${id} ${value}`}
-          accessibilityRole="button"
-          accessibilityLabel={`Remove the filter ${TITLES[id].toLowerCase()} ${name}`}
-          onPress={() => onRemove(id, value)}
-          style={({ pressed }) => ({
-            flexDirection: "row",
-            alignItems: "center",
-            gap: 6,
-            minHeight: compact ? 36 : undefined,
-            paddingHorizontal: 10,
-            paddingVertical: 5,
-            borderRadius: 999,
-            backgroundColor: theme.colors.surface2,
-            opacity: pressed ? 0.8 : 1,
-          })}
-        >
-          <Text style={{ color: theme.colors.foreground, fontSize: 12 }}>{name}</Text>
-          <Icon name="X" size={12} color={theme.colors.foregroundMuted} />
+    <View ref={ref} style={{ flexDirection: "row", borderRadius: 8, overflow: "hidden" }}>
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel={on ? `${label}: ${count}` : label}
+        onPress={() => onOpen(ref.current)}
+        style={({ pressed }) => ({ ...box(pressed), gap: 6, ...(compact ? { minWidth: TOUCH_SIZE, minHeight: TOUCH_SIZE } : {}), paddingHorizontal: compact ? 8 : 12, ...(on && onClear ? { paddingRight: 6 } : {}) })}
+      >
+        <Icon name={icon} size={compact ? 18 : 14} color={on ? theme.colors.accent : theme.colors.foreground} />
+        {compact ? null : <Text style={{ color: theme.colors.foreground, fontSize: 13, fontWeight: "500" }}>{label}</Text>}
+        {on ? <Text style={{ color: theme.colors.accent, fontSize: 12, fontWeight: "600", fontVariant: ["tabular-nums"] }}>{count}</Text> : null}
+      </Pressable>
+      {on && onClear ? (
+        <Pressable ref={clearRef} accessibilityRole="button" accessibilityLabel={clearLabel} onPress={onClear} style={({ pressed }) => ({ ...box(pressed), ...(compact ? { minWidth: 36 } : {}), paddingLeft: 4, paddingRight: 10 })}>
+          <Icon name="X" size={compact ? 16 : 13} color={theme.colors.foregroundMuted} />
         </Pressable>
-      ))}
-      {on.length > 1 ? <TextAction theme={theme} label="Clear filters" accessibilityLabel="Clear all filters" onPress={onReset} /> : null}
-    </ScrollView>
+      ) : null}
+    </View>
   );
 }
 

@@ -168,6 +168,11 @@ export const isTouchWeb = isWeb && !!page.matchMedia?.("(pointer: coarse)").matc
 // Something that only shows while you point at it is out of reach elsewhere.
 export const canHover = isWeb && !isTouchWeb;
 
+// The browser's own tooltip. React Native has none, and leaves the attribute out.
+export function setTooltip(view: unknown, text: string) {
+  if (isWeb && view) (view as { title: string }).title = text;
+}
+
 // Keeps the browser from scrolling along with a card you drag.
 export function holdScroll(): () => void {
   if (!isTouchWeb) return () => {};

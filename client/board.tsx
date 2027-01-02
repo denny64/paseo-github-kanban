@@ -31,7 +31,7 @@ import {
   TypeTag,
 } from "./controls";
 import { type CardDrag, DragOverlay, Draggable, useCardDrag } from "./drag";
-import { ActiveFilters, FILTER_IDS, filterMenu, filterOptions, MenuButton, ToolButton } from "./filter-bar";
+import { FILTER_IDS, filterMenu, filterOptions, MenuButton, ToolButton } from "./filter-bar";
 import { DeleteIssue, RightClick, useIssueMenu } from "./issue-menu";
 import { ListView } from "./list-view";
 import { Menu, type MenuOption, useMenu } from "./menu";
@@ -39,6 +39,7 @@ import { NewIssue } from "./new-issue";
 import { PlanEditor } from "./plan-editor";
 import { PLANNED, PlannedColumn, PlannedList } from "./plans";
 import { CardPull } from "./pull-request";
+import { QuickFilter, type QuickFilters } from "./quick-filter";
 import { RepoIcon } from "./repo-icon";
 import {
   type BoardCard,
@@ -222,6 +223,8 @@ function BoardScreen({ theme, layout, navigation, params, openScreen }: PluginSc
     updatePrefs({ filters: { ...filters, [id]: picked.includes(value) ? picked.filter((v) => v !== value) : [...picked, value] } });
   };
 
+  const quick: QuickFilters = { filters, toggle: (id, value) => !drag.justDropped() && toggleFilter(id, value) };
+
   const archiveCard = (card: BoardCard) => {
     archive.mutate(card);
     toast.show(`Archived ${cardRef(card)}. ${card.column === "done" ? "Remove the kanban:archived label" : "Reopen it"} on GitHub to bring it back.`);
@@ -288,6 +291,7 @@ function BoardScreen({ theme, layout, navigation, params, openScreen }: PluginSc
         drafts={drafts}
         onCreate={compact ? undefined : startCreating}
         shows={shows}
+        quick={quick}
         recurring={planned.issues}
         planned={<PlannedList theme={theme} plans={plans} targets={boards.repos} onOpen={openPlan} onCreate={() => openPlan("new")} />}
       />
@@ -349,6 +353,7 @@ function BoardScreen({ theme, layout, navigation, params, openScreen }: PluginSc
                 // A phone has the button at the top, and no room for both.
                 onCreate={column.id === "todo" && !compact ? startCreating : undefined}
                 shows={shows}
+                quick={quick}
                 recurring={planned.issues}
                 schedules={schedules}
                 drag={drag}
@@ -542,7 +547,7 @@ function BoardScreen({ theme, layout, navigation, params, openScreen }: PluginSc
             )}
             {boards.repos.length > 0 ? (
               <>
-                <ToolButton theme={theme} compact={compact} icon="ListFilter" label="Filter" count={FILTER_IDS.reduce((sum, id) => sum + filters[id].length, 0)} onOpen={(button) => menu.open("filter", button)} />
+                <ToolButton theme={theme} compact={compact} icon="ListFilter" label="Filter" count={FILTER_IDS.reduce((sum, id) => sum + filters[id].length, 0)} onOpen={(button) => menu.open("filter", button)} onClear={() => updatePrefs({ filters: NO_FILTERS })} />
                 <ToolButton theme={theme} compact={compact} icon="SlidersHorizontal" label="View" onOpen={(button) => menu.open("view", button)} />
               </>
             ) : null}
@@ -568,9 +573,6 @@ function BoardScreen({ theme, layout, navigation, params, openScreen }: PluginSc
             </Text>
           ) : null}
 
-          {boards.repos.length > 0 ? (
-            <ActiveFilters theme={theme} compact={compact} filters={filters} options={options} onRemove={toggleFilter} onReset={() => updatePrefs({ filters: NO_FILTERS })} />
-          ) : null}
         </>
       )}
 
@@ -706,6 +708,7 @@ function Column({
   onDoneMenu,
   onCreate,
   shows,
+  quick,
   recurring,
 }: {
   theme: Theme;
@@ -726,6 +729,7 @@ function Column({
   // Shows a tile for a new issue below the cards.
   onCreate?(): void;
   shows(field: FieldId): boolean;
+  quick: QuickFilters;
 }) {
   const dropping = drag.hover === column && drag.dragging?.card.column !== column;
   return (
@@ -772,6 +776,7 @@ function Column({
                   schedule={schedules.get(card.key)}
                   draft={drafts.get(card.key)}
                   shows={shows}
+                  quick={quick}
                   recurring={recurring.has(card.key)}
                   open={card.key === openKey}
                   onPress={() => !drag.justDropped() && onOpen(card.key)}
@@ -798,6 +803,7 @@ function CardTile({
   schedule,
   draft,
   shows,
+  quick,
   recurring,
   lifted,
   open,
@@ -811,6 +817,7 @@ function CardTile({
   schedule?: Schedule;
   draft?: DraftStatus;
   shows(field: FieldId): boolean;
+  quick?: QuickFilters;
   recurring?: boolean;
   // The copy that follows the pointer while dragging.
   lifted?: boolean;
@@ -824,9 +831,9 @@ function CardTile({
   const ref = cardRef(card);
   const [hovered, setHovered] = useState(false);
   const canArchive = !!onArchive && card.column === "done";
-  // With a mouse the archive button takes the place of the priority while you point at the card.
+  // With a mouse only while you point at the card. Left of the priority, which then stays where it is.
   const showArchive = canArchive && (hovered || !canHover);
-  const showPriority = !!card.priority && shows("priority") && !(showArchive && canHover);
+  const showPriority = !!card.priority && shows("priority");
   return (
     // Not Pressable's own hover: that ends over the button inside it.
     <View {...(canArchive && canHover ? ({ onMouseEnter: () => setHovered(true), onMouseLeave: () => setHovered(false) } as object) : {})}>
@@ -848,7 +855,11 @@ function CardTile({
         })}
       >
         <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
-          {shows("project") ? <RepoIcon project={card.project} name={repoName(card)} size={20} /> : null}
+          {shows("project") ? (
+            <QuickFilter quick={quick} id="repos" value={card.repo.nameWithOwner} name={repoName(card)}>
+              <RepoIcon project={card.project} name={repoName(card)} size={20} />
+            </QuickFilter>
+          ) : null}
           <Text style={{ color: theme.colors.foregroundMuted, fontSize: 12 }} numberOfLines={1} selectable={false}>
             {shows("number") ? `#${card.number}` : ""}
           </Text>
@@ -856,11 +867,15 @@ function CardTile({
           {schedule ? <ScheduleBadge theme={theme} schedule={schedule} /> : null}
           {/* As tall as the button, so the card doesn't move. */}
           <View style={{ flexDirection: "row", alignItems: "center", gap: 8, height: 22 }}>
-            {showPriority ? <PriorityTag priority={card.priority!} /> : null}
             {showArchive ? (
-              <View style={{ marginRight: -4 }}>
+              <View style={showPriority ? null : { marginRight: -4 }}>
                 <IconButton theme={theme} icon="Archive" accessibilityLabel={`Archive ${ref}`} onPress={onArchive!} />
               </View>
+            ) : null}
+            {showPriority ? (
+              <QuickFilter quick={quick} id="priorities" value={card.priority!.name} name={`${card.priority!.name} priority`}>
+                <PriorityTag priority={card.priority!} />
+              </QuickFilter>
             ) : null}
           </View>
         </View>
@@ -869,12 +884,18 @@ function CardTile({
         </Text>
         {draft ? <DraftBadge theme={theme} draft={draft} /> : null}
         <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", columnGap: 10, rowGap: 6 }}>
-          {card.type && shows("type") ? <TypeTag type={card.type} size={14} /> : null}
+          {card.type && shows("type") ? (
+            <QuickFilter quick={quick} id="types" value={card.type.name} name={card.type.name}>
+              <TypeTag type={card.type} size={14} />
+            </QuickFilter>
+          ) : null}
           {recurring ? <RecurringMark theme={theme} /> : null}
           {shows("pull") ? <CardPull theme={theme} card={card} /> : null}
           {shows("tasks") ? <TaskProgress theme={theme} body={card.body} column={card.column} /> : null}
           {(shows("labels") ? card.labels : []).map((label) => (
-            <LabelPill key={label.name} theme={theme} name={label.name} color={label.color} />
+            <QuickFilter key={label.name} quick={quick} id="labels" value={label.name} name={label.name} round>
+              <LabelPill theme={theme} name={label.name} color={label.color} />
+            </QuickFilter>
           ))}
           {(shows("assignees") ? card.assignees : []).map((login) => (
             <Text key={login} style={{ color: theme.colors.foregroundMuted, fontSize: 12 }}>
