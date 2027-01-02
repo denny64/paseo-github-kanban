@@ -1,17 +1,17 @@
 import type { PluginServerContext } from "@getpaseo/plugin/server";
-import { archiveCard, listBoards, loadBoard, moveCard, updateCard } from "./server/board";
+import { archiveCard, listBoards, listStatuses, loadBoard, moveCard, updateCard } from "./server/board";
 import { listComments } from "./server/comments";
 import { createIssue, listDrafts } from "./server/drafts";
 import { addIssueTools, forgetAgent } from "./server/issue-tools";
 import { rememberPaseo } from "./server/paseo";
 import { deletePlan, listPlans, pausePlan, planBuildFailed, runDuePlans, runPlan, savePlan, stopPlans } from "./server/plans";
 import { listPulls, mergePull } from "./server/pulls";
+import { addSettings } from "./server/settings";
 import { addToQueue, endQueue, listQueue, runQueue, stopQueue, tellPlans } from "./server/queue";
 import { cancelSchedule, createSchedule, deleteCard, listSchedules, runDueSchedules } from "./server/schedules";
 import {
   addToQueueRpc,
   archiveCardRpc,
-  boardSettings,
   cancelScheduleRpc,
   createCardRpc,
   createScheduleRpc,
@@ -24,6 +24,7 @@ import {
   listPullsRpc,
   listQueueRpc,
   listSchedulesRpc,
+  listStatusesRpc,
   loadBoardRpc,
   mergePullRpc,
   moveCardRpc,
@@ -35,12 +36,13 @@ import {
 } from "./shared/board";
 
 export default function contribute(server: PluginServerContext) {
-  server.registerSettings(boardSettings);
+  addSettings(server);
   server.handle(loadBoardRpc, (input, context) => {
     rememberPaseo(context);
     return loadBoard(input);
   });
   server.handle(listBoardsRpc, listBoards);
+  server.handle(listStatusesRpc, listStatuses);
   server.handle(createCardRpc, createIssue);
   server.handle(listDraftsRpc, listDrafts);
   server.handle(updateCardRpc, updateCard);

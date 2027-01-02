@@ -2,7 +2,7 @@ import { defineRpc, defineSettings } from "@getpaseo/plugin";
 import { z } from "zod";
 import { isWall, UNITS } from "./recurring";
 
-export { COLUMNS, type ColumnId } from "./columns";
+export { type BoardColumn, type ColumnId, type CustomColumn } from "./columns";
 
 export const columnIdSchema = z.enum(["todo", "in-progress", "in-review", "done"]);
 
@@ -19,6 +19,8 @@ export const cardSchema = z.object({
   body: z.string(),
   url: z.string(),
   column: columnIdSchema,
+  // Its Status on the GitHub project; null without one.
+  status: z.string().nullable(),
   // Whether the issue is in the chosen GitHub project; always true without one.
   onBoard: z.boolean(),
   // Non-kanban labels only; the kanban labels are expressed by `column`.
@@ -60,6 +62,9 @@ export const loadBoardRpc = defineRpc({
   input: z.object({ cwd: z.string(), boardId }),
   output: z.object({ repo: repoSchema, fields: fieldsSchema, cards: z.array(cardSchema) }),
 });
+
+// The statuses of a GitHub project, in its own order.
+export const listStatusesRpc = defineRpc({ name: "statuses.list", input: z.object({ boardId: z.string() }), output: z.object({ statuses: z.array(z.string()) }) });
 
 export const createCardRpc = defineRpc({
   name: "card.create",
@@ -103,6 +108,8 @@ export const moveCardRpc = defineRpc({
     boardId,
     number: z.number().int().positive(),
     column: columnIdSchema,
+    // A status of its own, when more than one column has this role.
+    status: z.string().optional(),
   }),
   output: cardSchema,
 });
@@ -313,6 +320,8 @@ export const boardSettings = defineSettings({
       .default({ repos: [], types: [], priorities: [], labels: [] }),
     // A GitHub project id, "labels" for no project, or null to use your only open project.
     board: z.string().nullable().default(null),
+    // Your own columns per GitHub project id, or "labels" without one. Left out, the board has the standard four.
+    columns: z.record(z.string(), z.array(z.object({ status: z.string().nullable(), name: z.string(), role: columnIdSchema }))).default({}),
     // Dragging an issue from To do to In progress: also start a build?
     dragBuild: z.enum(["ask", "always", "never"]).default("ask"),
     // Fields left off the cards and rows.

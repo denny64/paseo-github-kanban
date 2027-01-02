@@ -2,8 +2,9 @@ import { openExternalUrl, useAgent } from "@getpaseo/plugin/client";
 import { copyText, Icon, ScrollView, TextInput, useToast } from "@getpaseo/plugin/client/react-native";
 import { type ReactNode, type RefObject, useContext, useEffect, useRef, useState } from "react";
 import { Pressable, Text, View } from "react-native";
-import { type CardPatch, COLUMNS, type ColumnId, type DraftStatus, type Fields, type Schedule } from "../shared/board";
+import { type BoardColumn, type CardPatch, type ColumnId, type DraftStatus, type Fields, type Schedule } from "../shared/board";
 import { timeAgo } from "../shared/time";
+import { columnOf } from "../shared/columns";
 import { Button, columnColor, DraftBadge, GREEN, IconButton, inputStyle, LabelPill, PriorityTag, ScheduleBadge, Skeleton, type Theme, Touch, TypeTag } from "./controls";
 import { Comments } from "./comments";
 import { useEscape } from "./escape";
@@ -53,6 +54,7 @@ export function CardDetail({
   draft: writing,
   saving,
   onClose,
+  columns,
   onMove,
   onUpdate,
   onOpenLabels,
@@ -76,7 +78,8 @@ export function CardDetail({
   // A change is on its way to GitHub.
   saving: boolean;
   onClose(): void;
-  onMove(column: ColumnId): void;
+  columns: readonly BoardColumn[];
+  onMove(column: BoardColumn): void;
   // `onSaved` runs once GitHub has the change.
   onUpdate(patch: CardPatch, onSaved?: () => void): void;
   onOpenLabels(button: View | null): void;
@@ -105,6 +108,7 @@ export function CardDetail({
   const wide = width >= TWO_COLUMNS;
   const padding = compact ? 16 : 32;
   const done = card.column === "done";
+  const column = columnOf(columns, card);
   const rootRef = useRef<View>(null);
   const moreRef = useRef<View>(null);
   const branches = usePulls(card).data?.pulls.map((pull) => pull.branch) ?? [];
@@ -284,9 +288,9 @@ export function CardDetail({
     const none = { value: "", label: "None" };
     return {
       status: {
-        options: COLUMNS.map(({ id, title }) => ({ value: id, label: title, icon: <StatusDot theme={theme} column={id} /> })),
-        selected: [card.column],
-        onSelect: (value) => value !== card.column && onMove(value as ColumnId),
+        options: columns.map(({ id, title, role }) => ({ value: id, label: title, icon: <StatusDot theme={theme} column={role} /> })),
+        selected: [column.id],
+        onSelect: (value) => value !== column.id && onMove(columns.find(({ id }) => id === value)!),
       },
       priority: {
         options: [none, ...fields.priorities.map((option) => ({ value: option.name, label: option.name, icon: <PriorityTag priority={option} /> }))],
@@ -343,7 +347,7 @@ export function CardDetail({
     <View style={{ gap: 2 }}>
       {/* Otherwise the build button shows it. */}
       {done && schedule ? <ScheduleBadge theme={theme} schedule={schedule} long /> : null}
-      <FieldRow theme={theme} label="Status" value={COLUMNS.find(({ id }) => id === card.column)!.title} onPress={change("status")}>
+      <FieldRow theme={theme} label="Status" value={column.title} onPress={change("status")}>
         <StatusDot theme={theme} column={card.column} />
       </FieldRow>
       {fields.priorities.length > 0 ? (
@@ -374,7 +378,7 @@ export function CardDetail({
       style={[{ flexGrow: 0, flexShrink: 0, marginHorizontal: -padding }, OWN_SWIPE]}
       contentContainerStyle={{ gap: 8, paddingHorizontal: padding }}
     >
-      <MenuButton theme={theme} icon={<StatusDot theme={theme} column={card.column} />} label={COLUMNS.find(({ id }) => id === card.column)!.title} accessibilityLabel="Status" onOpen={change("status")} />
+      <MenuButton theme={theme} icon={<StatusDot theme={theme} column={card.column} />} label={column.title} accessibilityLabel="Status" onOpen={change("status")} />
       {fields.priorities.length > 0 ? (
         <MenuButton theme={theme} icon={card.priority ? <PriorityTag priority={card.priority} /> : "Flag"} label={card.priority?.name ?? "Add priority"} accessibilityLabel="Priority" onOpen={change("priority")} />
       ) : null}

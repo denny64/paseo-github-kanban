@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { columnFor, columnForStatus, labelChanges, statusForColumn } from "../shared/columns.ts";
+import { boardColumns, columnFor, columnForStatus, columnOf, columnsProblem, labelChanges, statusForColumn } from "../shared/columns.ts";
 
 test("columnFor derives the column from state and labels", () => {
   assert.equal(columnFor({ state: "OPEN", labels: [] }), "todo");
@@ -39,4 +39,42 @@ test("statuses map to columns and back", () => {
   assert.equal(statusForColumn(options, "todo")?.name, "Todo");
   assert.equal(statusForColumn(options, "in-progress")?.name, "In Progress");
   assert.equal(statusForColumn(options, "in-review"), undefined);
+});
+
+test("your own columns decide what a status is for", () => {
+  const custom = [
+    { status: "Backlog", name: "Ideas", role: "todo" },
+    { status: "Ready", name: "Ready", role: "todo" },
+    { status: "Development", name: "Development", role: "in-progress" },
+    { status: "Testing", name: "Testing", role: "in-review" },
+    { status: "Shipped it", name: "Completed", role: "done" },
+  ] as const;
+  const columns = boardColumns(custom);
+  const open = { state: "OPEN", labels: [], custom };
+  assert.equal(columnFor({ ...open, status: "Development" }), "in-progress");
+  // Without a column of its own, the usual words still count.
+  assert.equal(columnFor({ ...open, status: "Doing" }), "in-progress");
+  assert.equal(columnOf(columns, { column: "in-progress", status: "Doing" }).id, "Development");
+  assert.equal(columnOf(columns, { column: "todo", status: "Ready" }).id, "Ready");
+  assert.equal(columnOf(columns, { column: "todo", status: null }).title, "Ideas");
+  // An open pull request means in review, and closed means done, whatever the status says.
+  assert.equal(columnOf(columns, { column: "in-review", status: "Development" }).id, "Testing");
+  assert.equal(columnOf(columns, { column: "done", status: "Testing" }).id, "Shipped it");
+  const options = [{ name: "Doing" }, ...custom.map(({ status }) => ({ name: status }))];
+  assert.equal(statusForColumn(options, "in-progress", custom)?.name, "Development");
+  assert.equal(statusForColumn(options, "done", custom)?.name, "Shipped it");
+});
+
+test("without columns of your own there are the standard four", () => {
+  assert.deepEqual(boardColumns(undefined).map(({ title }) => title), ["To do", "In progress", "In review", "Done"]);
+  assert.equal(columnOf(boardColumns([]), { column: "in-review", status: "Todo" }).title, "In review");
+  const named = boardColumns([{ status: null, name: "Backlog", role: "todo" }, { status: null, name: "Busy", role: "in-progress" }, { status: null, name: "Finished", role: "done" }]);
+  assert.equal(columnOf(named, { column: "todo", status: null }).title, "Backlog");
+});
+
+test("a board needs a place for new issues, builds and finished issues", () => {
+  const column = (role: "todo" | "in-progress" | "in-review" | "done", name = role as string) => ({ status: name, name, role });
+  assert.equal(columnsProblem([column("todo"), column("in-progress"), column("done")]), null);
+  assert.match(columnsProblem([column("todo"), column("done")])!, /In progress/);
+  assert.match(columnsProblem([column("todo"), column("in-progress"), { ...column("done"), name: " " }])!, /name/);
 });

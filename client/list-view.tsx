@@ -1,7 +1,7 @@
 import { ScrollView } from "@getpaseo/plugin/client/react-native";
 import type { ReactNode } from "react";
 import { Pressable, Text, View } from "react-native";
-import { COLUMNS, type ColumnId, type DraftStatus, type QueueItem, type Schedule } from "../shared/board";
+import { type BoardColumn, type DraftStatus, type QueueItem, type Schedule } from "../shared/board";
 import type { FieldId } from "../shared/fields";
 import { timeAgo } from "../shared/time";
 import {
@@ -31,6 +31,8 @@ import { type BoardCard, cardRef, repoName } from "./use-boards";
 export function ListView({
   theme,
   compact,
+  columns,
+  landing,
   byColumn,
   schedules,
   drafts,
@@ -49,7 +51,10 @@ export function ListView({
 }: {
   theme: Theme;
   compact: boolean;
-  byColumn: Map<ColumnId, BoardCard[]>;
+  columns: readonly BoardColumn[];
+  // The one where new issues land.
+  landing?: string;
+  byColumn: Map<string, BoardCard[]>;
   schedules: Map<string, Schedule>;
   drafts: Map<string, DraftStatus>;
   openKey: string | null;
@@ -57,8 +62,8 @@ export function ListView({
   onArchive(key: string): void;
   onMenu(key: string, at: { x: number; y: number }): void;
   // Whether a column has anything to choose from.
-  hasMenu(column: ColumnId): boolean;
-  onColumnMenu(column: ColumnId, button: View | null): void;
+  hasMenu(column: BoardColumn): boolean;
+  onColumnMenu(column: string, button: View | null): void;
   queue: ReadonlyMap<string, QueueItem>;
   onCreate?(): void;
   shows(field: FieldId): boolean;
@@ -74,20 +79,19 @@ export function ListView({
       contentContainerStyle={{ gap: 20, paddingHorizontal: compact ? 16 : 24, paddingBottom: 24 }}
     >
       {planned}
-      {COLUMNS.map((column) => {
+      {columns.map((column) => {
         const cards = byColumn.get(column.id)!;
         return (
           <View key={column.id} style={{ gap: 6 }}>
             <ColumnHeading
               theme={theme}
-              column={column.id}
               title={column.title}
               count={cards.length}
               trailing={
-                hasMenu(column.id) ? <ColumnMenuButton theme={theme} title={column.title} onOpen={(button) => onColumnMenu(column.id, button)} /> : null
+                hasMenu(column) ? <ColumnMenuButton theme={theme} title={column.title} onOpen={(button) => onColumnMenu(column.id, button)} /> : null
               }
             />
-            {cards.length === 0 ? column.id === "todo" && onCreate ? null : (
+            {cards.length === 0 ? column.id === landing && onCreate ? null : (
               <View style={{ height: 40, borderRadius: 10, backgroundColor: LANE_COLOR }} />
             ) : (
               <View
@@ -120,7 +124,7 @@ export function ListView({
                 ))}
               </View>
             )}
-            {column.id === "todo" && onCreate ? <NewIssueTile theme={theme} slim onPress={onCreate} /> : null}
+            {column.id === landing && onCreate ? <NewIssueTile theme={theme} slim onPress={onCreate} /> : null}
           </View>
         );
       })}

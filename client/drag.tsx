@@ -7,18 +7,17 @@ import {
   type ScrollView,
   View,
 } from "react-native";
-import type { ColumnId } from "../shared/board";
 import type { BoardCard } from "./use-boards";
 import { holdScroll, isTouchWeb, isWeb } from "./web";
 
 export type Rect = { x: number; y: number; width: number; height: number };
 type Point = { x: number; y: number };
 // A column, or its tab: that one stays put when the board scrolls sideways.
-type Target = { column: ColumnId; tab: boolean };
+type Target = { column: string; tab: boolean };
 type Session = {
   card: BoardCard;
   pointer: Point;
-  hover: ColumnId | null;
+  hover: string | null;
   targets: (Target & { rect: Rect })[];
   // Window position of the overlay's origin plus where on the card it was grabbed.
   offset: Point | null;
@@ -46,7 +45,7 @@ export type CardDrag = ReturnType<typeof useCardDrag>;
 
 // Drag a card onto another column (or column tab). There is no reordering:
 // GitHub issues have no manual order, so a drop target is a column, not a slot.
-export function useCardDrag(onDrop: (card: BoardCard, column: ColumnId) => void) {
+export function useCardDrag(onDrop: (card: BoardCard, column: string) => void, columnOf: (card: BoardCard) => string) {
   const rootRef = useRef<View>(null);
   const targets = useRef(new Map<string, Target & { view: View }>()).current;
   const position = useRef(new Animated.ValueXY()).current;
@@ -56,11 +55,11 @@ export function useCardDrag(onDrop: (card: BoardCard, column: ColumnId) => void)
   const scroll = useRef<{ x: number; direction: number; timer?: ReturnType<typeof setInterval> }>({ x: 0, direction: 0 }).current;
   const endedAt = useRef(0);
   const [dragging, setDragging] = useState<{ card: BoardCard; width: number } | null>(null);
-  const [hover, setHover] = useState<ColumnId | null>(null);
+  const [hover, setHover] = useState<string | null>(null);
   // Lifted by a long press, and waiting for the finger to move.
   const [armed, setArmed] = useState<string | null>(null);
-  const latest = useRef({ onDrop, armed });
-  latest.current = { onDrop, armed };
+  const latest = useRef({ onDrop, columnOf, armed });
+  latest.current = { onDrop, columnOf, armed };
 
   const autoScroll = (direction: number) => {
     if (direction === scroll.direction) return;
@@ -106,7 +105,7 @@ export function useCardDrag(onDrop: (card: BoardCard, column: ColumnId) => void)
     dragging,
     hover,
     active,
-    target: (column: ColumnId, tab = false) => (view: View | null) => {
+    target: (column: string, tab = false) => (view: View | null) => {
       const key = `${column}${tab}`;
       if (view) targets.set(key, { column, tab, view });
       else targets.delete(key);
@@ -147,7 +146,7 @@ export function useCardDrag(onDrop: (card: BoardCard, column: ColumnId) => void)
       session.current = null;
       autoScroll(0);
       if (s) endedAt.current = Date.now();
-      if (commit && s?.hover && s.hover !== s.card.column) latest.current.onDrop(s.card, s.hover);
+      if (commit && s?.hover && s.hover !== latest.current.columnOf(s.card)) latest.current.onDrop(s.card, s.hover);
       setDragging(null);
       setHover(null);
       setArmed(null);

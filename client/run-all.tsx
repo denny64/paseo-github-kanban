@@ -59,8 +59,10 @@ export function QueueBadge({ theme, item }: { theme: Theme; item: QueueItem }) {
 }
 
 // Asks before it builds everything in To do, as that can keep an agent busy for hours.
-export function RunAll({ theme, cards, filtered, boardId, queue, skip, onClose }: {
+export function RunAll({ theme, column, cards, filtered, boardId, queue, skip, onClose }: {
   theme: Theme;
+  // Its name.
+  column: string;
   cards: readonly BoardCard[];
   // Only what the filters show.
   filtered: boolean;
@@ -112,7 +114,7 @@ export function RunAll({ theme, cards, filtered, boardId, queue, skip, onClose }
   return (
     <Dialog
       theme={theme}
-      title={building.isPending ? "Run everything in To do?" : run.length === 0 ? "Nothing to run" : `Run ${issues(run.length)}?`}
+      title={building.isPending ? `Run everything in ${column}?` : run.length === 0 ? "Nothing to run" : `Run ${issues(run.length)}?`}
       rootRef={rootRef}
       menu={menu}
       menus={agentChoices(picker)}
@@ -127,7 +129,7 @@ export function RunAll({ theme, cards, filtered, boardId, queue, skip, onClose }
       {run.length > 0 ? (
         <>
           <Text style={text}>
-            {filtered ? "Only the issues in To do that your filters show." : "Every issue in To do."} An agent builds them one at a time, from the top, and opens a pull request for each.
+            {filtered ? `Only the issues in ${column} that your filters show.` : `Every issue in ${column}.`} An agent builds them one at a time, from the top, and opens a pull request for each.
           </Text>
           <View style={{ gap: 8 }}>
             {projects.map(({ card, count }) => (

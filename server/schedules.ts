@@ -65,7 +65,8 @@ export async function runDueSchedules() {
         const card = await readCard(due.repo, due.number, due.boardId ?? null).catch(() => due.card);
         const comments = await readCommentsForAgent(due.repo, due.number);
         await startAgent(paseo, { ...due, card, comments, goal: "build", config: due.config as AgentConfig });
-        await moveCard({ repo: due.repo, number: due.number, column: "in-progress", boardId: due.boardId ?? null }).catch(() => {});
+        // It may be in another column for work in progress already.
+        if (card.column !== "in-progress") await moveCard({ repo: due.repo, number: due.number, column: "in-progress", boardId: due.boardId ?? null }).catch(() => {});
       } catch (error) {
         const failed = { ...due, error: error instanceof Error ? error.message : String(error) };
         await locked(async (list) => ({ list: [...list, failed], result: null }));

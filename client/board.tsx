@@ -3,16 +3,16 @@ import { Icon, Modal, ScrollView, useToast } from "@getpaseo/plugin/client/react
 import { useQueryClient } from "@tanstack/react-query";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Pressable, type ScrollView as Scroller, Text, View } from "react-native";
-import { type CardPatch, COLUMNS, type ColumnId, type DraftStatus, type QueueItem, type Schedule } from "../shared/board";
+import { type BoardColumn, type CardPatch, type DraftStatus, type QueueItem, type Schedule } from "../shared/board";
 import { compareCards, type FilterId, matches, NO_FILTERS, SORTS, type SortId } from "../shared/filters";
 import { type FieldId, fieldsFor, toggleHidden } from "../shared/fields";
+import { boardColumns, columnOf, mainColumn } from "../shared/columns";
 import { LABELS } from "../shared/projects";
 import { CardDetail, startEditing } from "./card-detail";
 import {
   Button,
   ColumnHeading,
   ColumnMenuButton,
-  columnColor,
   DraftBadge,
   errorMessage,
   GitHubIcon,
@@ -72,7 +72,6 @@ const SNAP_WIDE = { scrollSnapType: "x mandatory", scrollPaddingLeft: BOARD_PADD
 const SNAP_COLUMN = { scrollSnapAlign: "start" } as object;
 
 // The places on the board from left to right. It opens at To do: the planned issues are a scroll to the left.
-const PLACES = COLUMNS.length + 1;
 const FIRST = 1;
 // The place the board was at, as a phone loses it while an issue is open over it.
 let lastColumn = FIRST;
@@ -95,8 +94,9 @@ export function BoardSurface(props: PluginScreenProps) {
 
 function BoardScreen({ theme, layout, navigation, params, openScreen }: PluginScreenProps) {
   const toast = useToast();
-  const { prefs, ready: prefsReady, update: updatePrefs } = usePrefs();
+  const { prefs, ready: prefsReady, update: updatePrefs, saveNow: savePrefs } = usePrefs();
   const { view, sort, filters, hidden } = prefs;
+  const queryClient = useQueryClient();
   const shows = (field: FieldId) => !hidden.includes(field);
 
   const { projects, gitHubBoards, boardId, boards } = useBoardData({ prefs, ready: prefsReady }, { poll: true, focus: true });
@@ -108,20 +108,27 @@ function BoardScreen({ theme, layout, navigation, params, openScreen }: PluginSc
   }, [prefsReady, boardId, prefs.board]);
 
   const schedules = useSchedules();
-  const queryClient = useQueryClient();
+  const columns = useMemo(() => boardColumns(prefs.columns[boardId ?? LABELS]), [prefs.columns, boardId]);
+  const places = columns.length + 1;
+  const placeOf = (card: BoardCard) => columnOf(columns, card).id;
+  // Where new issues land.
+  const landing = mainColumn(columns, "todo")?.id;
   const drafts = useDrafts(boards);
   const putCard = usePutCard(boardId ?? null);
   const move = useMoveCard(boardId ?? null, (error) => toast.error(`Couldn't move the card: ${errorMessage(error)}`));
   const archive = useArchiveCard(boardId ?? null, (error) => toast.error(`Couldn't archive the card: ${errorMessage(error)}`));
   const update = useUpdateCard(boardId ?? null, (error) => toast.error(`Couldn't save the change: ${errorMessage(error)}`));
-  const dragBuild = useDragBuild({ theme, boardId: boardId ?? null, prefs, updatePrefs, move: (card) => move.mutate({ card, column: "in-progress" }) });
-  const drag = useCardDrag((card, column) => {
-    if (card.column === "todo" && column === "in-progress") void dragBuild.drop(card, schedules.has(card.key) || (drafts.has(card.key) && !drafts.get(card.key)!.error));
-    else move.mutate({ card, column });
-  });
+  const moveTo = (card: BoardCard, { role, status }: BoardColumn) => move.mutate({ card, column: role, status: status ?? undefined });
+  const dragBuild = useDragBuild({ theme, boardId: boardId ?? null, prefs, updatePrefs, move: moveTo });
+  const drag = useCardDrag((card, id) => {
+    const column = columns.find((c) => c.id === id)!;
+    if (card.column === "todo" && column.role === "in-progress") void dragBuild.drop(card, column, schedules.has(card.key) || (drafts.has(card.key) && !drafts.get(card.key)!.error));
+    else moveTo(card, column);
+  }, placeOf);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const queue = useQueue((error) => toast.error(`Couldn't change the queue: ${errorMessage(error)}`));
-  const [runningAll, setRunningAll] = useState(false);
+  // The column to build.
+  const [runningAll, setRunningAll] = useState<BoardColumn | null>(null);
 
   const { compact } = layout;
   // Opened as a screen of its own, so there is no board behind it.
@@ -143,7 +150,8 @@ function BoardScreen({ theme, layout, navigation, params, openScreen }: PluginSc
     setPlanOpen(null);
   };
   const [deleting, setDeleting] = useState<BoardCard | null>(null);
-  const [clearingDone, setClearingDone] = useState(false);
+  // The column to clear.
+  const [clearingDone, setClearingDone] = useState<BoardColumn | null>(null);
   const [creating, setCreating] = useState(!!params.new);
   // The issue a new one goes on from.
   const [followKey, setFollowKey] = useState<string | null>(params.follow ?? null);
@@ -168,7 +176,7 @@ function BoardScreen({ theme, layout, navigation, params, openScreen }: PluginSc
   // Where the tab of To do starts: like its column it comes first, with the planned issues to its left.
   const firstTab = useRef(0);
   const showTab = (animated: boolean) => {
-    if (inView >= PLACES / 2) tabsRef.current?.scrollToEnd({ animated });
+    if (inView >= places / 2) tabsRef.current?.scrollToEnd({ animated });
     else tabsRef.current?.scrollTo({ x: inView < FIRST ? 0 : firstTab.current, animated });
   };
   useEffect(() => showTab(true), [inView]);
@@ -196,14 +204,14 @@ function BoardScreen({ theme, layout, navigation, params, openScreen }: PluginSc
   const filterCount = FILTER_IDS.reduce((sum, id) => sum + filters[id].length, 0);
   const shown = useMemo(() => cards.filter((card) => matches(card, filters)), [cards, filters]);
   const byColumn = useMemo(() => {
-    const groups = new Map<ColumnId, BoardCard[]>(COLUMNS.map((c) => [c.id, []]));
-    for (const card of shown) groups.get(card.column)!.push(card);
-    for (const [column, cards] of groups) {
+    const groups = new Map<string, BoardCard[]>(columns.map((c) => [c.id, []]));
+    for (const card of shown) groups.get(columnOf(columns, card).id)!.push(card);
+    for (const { id, role } of columns) {
       // What was finished last matters more there than how urgent it was.
-      cards.sort(compareCards(column === "done" && sort.by === "priority" ? { by: "updated", reverse: false } : sort));
+      groups.get(id)!.sort(compareCards(role === "done" && sort.by === "priority" ? { by: "updated", reverse: false } : sort));
     }
     return groups;
-  }, [shown, sort]);
+  }, [shown, sort, columns]);
 
   const styles = useMemo(
     () => ({
@@ -248,24 +256,24 @@ function BoardScreen({ theme, layout, navigation, params, openScreen }: PluginSc
     if (target) archive.mutate(target);
   };
   const clearDone = () => {
-    setClearingDone(false);
-    const done = byColumn.get("done")!;
+    setClearingDone(null);
+    const done = byColumn.get(clearingDone!.id) ?? [];
     for (const c of done) archive.mutate(c);
     toast.show(`Archived ${done.length} done ${done.length === 1 ? "card" : "cards"}.`);
   };
 
   const columnWidth = compact
     ? Math.max(0, boardWidth - PHONE_PADDING - COLUMN_GAP - PEEK)
-    : Math.max(MIN_COLUMN_WIDTH, Math.floor((boardWidth - 2 * BOARD_PADDING - (COLUMNS.length - 1) * COLUMN_GAP) / COLUMNS.length));
+    : Math.max(MIN_COLUMN_WIDTH, Math.floor((boardWidth - 2 * BOARD_PADDING - (columns.length - 1) * COLUMN_GAP) / columns.length));
   const step = columnWidth + COLUMN_GAP;
   const snap = drag.active ? null : compact ? SNAP : SNAP_WIDE;
-  // Just opened, back from an issue or the list, or another size.
-  useLayoutEffect(() => {
+  const showPlace = () => {
     if (boardWidth === 0) return;
+    lastColumn = Math.min(lastColumn, places - 1);
     drag.scrollerRef.current?.scrollTo({ x: lastColumn * step, animated: false });
     setInView(lastColumn);
     away.current = false;
-  }, [compact, boardWidth, view]);
+  };
 
   const card = boards.cards.find((c) => c.key === openCard);
   let body: React.ReactNode;
@@ -295,6 +303,8 @@ function BoardScreen({ theme, layout, navigation, params, openScreen }: PluginSc
       <ListView
         theme={theme}
         compact={layout.compact}
+        columns={columns}
+        landing={landing}
         byColumn={byColumn}
         schedules={schedules}
         openKey={openCard ?? menuKey}
@@ -318,15 +328,14 @@ function BoardScreen({ theme, layout, navigation, params, openScreen }: PluginSc
         {compact ? (
           <ScrollView ref={tabsRef} horizontal showsHorizontalScrollIndicator={false} style={styles.tabs} contentContainerStyle={styles.tabsContent}>
             <ColumnTab theme={theme} icon="Repeat" title={PLANNED} count={plans.length} selected={inView === 0} onPress={() => drag.scrollerRef.current?.scrollTo({ x: 0, animated: true })} />
-            {COLUMNS.map((column, index) => (
+            {columns.map((column, index) => (
               <ColumnTab
                 key={column.id}
                 theme={theme}
-                column={column.id}
                 title={column.title}
                 count={byColumn.get(column.id)!.length}
                 selected={inView === index + FIRST}
-                dropping={drag.hover === column.id && drag.dragging?.card.column !== column.id}
+                dropping={drag.hover === column.id && !!drag.dragging && placeOf(drag.dragging.card) !== column.id}
                 dropRef={drag.target(column.id, true)}
                 onPlace={index === 0 ? (x) => ((firstTab.current = x), showTab(false)) : undefined}
                 onPress={() => drag.scrollerRef.current?.scrollTo({ x: (index + FIRST) * step, animated: true })}
@@ -345,7 +354,7 @@ function BoardScreen({ theme, layout, navigation, params, openScreen }: PluginSc
               const { x } = e.nativeEvent.contentOffset;
               drag.onScroll(x);
               if (boardWidth === 0 || away.current) return;
-              lastColumn = Math.max(0, Math.min(PLACES - 1, Math.round(x / step)));
+              lastColumn = Math.max(0, Math.min(places - 1, Math.round(x / step)));
               setInView(lastColumn);
             }}
             scrollEventThrottle={16}
@@ -356,18 +365,19 @@ function BoardScreen({ theme, layout, navigation, params, openScreen }: PluginSc
             contentContainerStyle={styles.columns}
           >
             <PlannedColumn theme={theme} plans={plans} targets={boards.repos} width={columnWidth} heading={!compact} snap={SNAP_COLUMN} onOpen={openPlan} onCreate={() => openPlan("new")} />
-            {COLUMNS.map((column) => (
+            {columns.map((column) => (
               <Column
                 key={column.id}
                 theme={theme}
                 column={column.id}
+                dropping={drag.hover === column.id && !!drag.dragging && placeOf(drag.dragging.card) !== column.id}
                 // On a phone the tabs say it.
                 title={compact ? undefined : column.title}
                 width={columnWidth}
                 cards={byColumn.get(column.id)!}
                 drafts={drafts}
                 // A phone has the button at the top, and no room for both.
-                onCreate={column.id === "todo" && !compact ? startCreating : undefined}
+                onCreate={column.id === landing && !compact ? startCreating : undefined}
                 shows={shows}
                 quick={quick}
                 recurring={planned.issues}
@@ -377,11 +387,13 @@ function BoardScreen({ theme, layout, navigation, params, openScreen }: PluginSc
                 onOpen={openIssue}
                 onArchive={archiveKey}
                 onMenu={openIssueMenu}
-                onMenuButton={columnMenu(column.id).length > 0 ? (button) => menu.open(COLUMN_MENU + column.id, button) : undefined}
+                onMenuButton={columnMenu(column).length > 0 ? (button) => menu.open(COLUMN_MENU + column.id, button) : undefined}
                 queue={queue.items}
               />
             ))}
           </ScrollView>
+          {/* After the scroller, which is then there to move: just opened, another board, or another size. */}
+          <WhenShown key={`${compact} ${boardWidth} ${columnWidth}`} run={showPlace} />
         </View>
       </>
     );
@@ -392,11 +404,11 @@ function BoardScreen({ theme, layout, navigation, params, openScreen }: PluginSc
     card && cardFields && update.mutate({ card, fields: cardFields, patch }, { onSuccess: onSaved });
   const refresh = () => !boards.fetching && void boards.refetch();
   // What the three dots of a column offer. Without anything they aren't there.
-  function columnMenu(column: ColumnId): MenuOption[] {
+  function columnMenu({ id, role }: BoardColumn): MenuOption[] {
     const icon = (name: string) => <Icon name={name} size={14} color={theme.colors.foregroundMuted} />;
-    const count = byColumn.get(column)!.length;
-    if (column === "done") return count > 0 ? [{ value: "archive", label: "Archive all", icon: icon("Archive") }] : [];
-    if (column !== "todo") return [];
+    const count = byColumn.get(id)!.length;
+    if (role === "done") return count > 0 ? [{ value: "archive", label: "Archive all", icon: icon("Archive") }] : [];
+    if (role !== "todo") return [];
     return [
       ...(count > 0 ? [{ value: "run", label: "Run all", detail: String(count), icon: icon("Hammer") }] : []),
       ...(queue.waiting > 0 ? [{ value: "stop", label: "Stop the queue", detail: `${queue.waiting} waiting`, icon: icon("CircleStop") }] : []),
@@ -404,9 +416,9 @@ function BoardScreen({ theme, layout, navigation, params, openScreen }: PluginSc
       ...(filterCount > 0 ? [{ value: "reset", label: "Reset filters", icon: icon("ListFilter") }] : []),
     ];
   }
-  const columnAction = (value: string) => {
-    if (value === "archive") setClearingDone(true);
-    else if (value === "run") setRunningAll(true);
+  const columnAction = (column: BoardColumn, value: string) => {
+    if (value === "archive") setClearingDone(column);
+    else if (value === "run") setRunningAll(column);
     else if (value === "stop") queue.stop.mutate();
     else updatePrefs({ filters: NO_FILTERS });
   };
@@ -450,7 +462,17 @@ function BoardScreen({ theme, layout, navigation, params, openScreen }: PluginSc
           // A desktop has a menu of its own for these.
           ...(compact
             ? [
-                ...columnMenu("todo").filter((option) => option.value !== "reset").map((option, index) => ({ ...option, line: index === 0, label: option.value === "run" ? "Run all in To do" : option.label })),
+                ...columns
+                  .flatMap((column, index) =>
+                    columnMenu(column).flatMap((option) =>
+                      option.value === "run" && (view === "list" ? column.id === landing : index + FIRST === inView)
+                        ? [{ ...option, value: `run ${column.id}`, label: `Run all in ${column.title}` }]
+                        : option.value === "stop" && column.id === landing
+                          ? [option]
+                          : [],
+                    ),
+                  )
+                  .map((option, index) => ({ ...option, line: index === 0 })),
                 { ...boardActions[0], line: true },
                 ...boardActions.slice(1),
               ]
@@ -461,9 +483,10 @@ function BoardScreen({ theme, layout, navigation, params, openScreen }: PluginSc
         onSelect: (value) => {
           if (value === "board" || value === "list") updatePrefs({ view: value });
           else if (value === "reverse") updatePrefs({ sort: { ...sort, reverse: !sort.reverse } });
-          else if (value === "run" || value === "stop") {
+          else if (value === "stop") queue.stop.mutate();
+          else if (value.startsWith("run ")) {
             menu.close();
-            columnAction(value);
+            setRunningAll(columns.find((column) => value === `run ${column.id}`) ?? null);
           } else if (boardActions.some((action) => action.value === value)) act(value);
           else menu.go(value);
         },
@@ -495,7 +518,8 @@ function BoardScreen({ theme, layout, navigation, params, openScreen }: PluginSc
         onSelect: () => openPlan("new"),
       };
     }
-    if (id?.startsWith(COLUMN_MENU)) return { options: columnMenu(id.slice(COLUMN_MENU.length) as ColumnId), selected: [], onSelect: columnAction };
+    const menuColumn = id?.startsWith(COLUMN_MENU) && columns.find((column) => COLUMN_MENU + column.id === id);
+    if (menuColumn) return { options: columnMenu(menuColumn), selected: [], onSelect: (value) => columnAction(menuColumn, value) };
     if (id === "fields") {
       const fields = fieldsFor(view);
       return {
@@ -658,15 +682,29 @@ function BoardScreen({ theme, layout, navigation, params, openScreen }: PluginSc
       {runningAll ? (
         <RunAll
           theme={theme}
-          cards={byColumn.get("todo")!}
+          column={runningAll.title}
+          cards={byColumn.get(runningAll.id) ?? []}
           filtered={filterCount > 0}
           boardId={boardId ?? null}
           queue={queue}
           skip={(card) => schedules.has(card.key) || (drafts.has(card.key) && !drafts.get(card.key)!.error)}
-          onClose={() => setRunningAll(false)}
+          onClose={() => setRunningAll(null)}
         />
       ) : null}
-      {settingsOpen ? <BoardSettingsDialog theme={theme} prefs={prefs} updatePrefs={updatePrefs} onClose={() => setSettingsOpen(false)} /> : null}
+      {settingsOpen ? (
+        <BoardSettingsDialog
+          theme={theme}
+          prefs={prefs}
+          board={projectBoards.find((b) => b.id === boardId) ?? null}
+          onSave={(patch) => {
+            setSettingsOpen(false);
+            updatePrefs(patch);
+            // The daemon reads the columns too, to know what each is for.
+            void savePrefs().then(() => queryClient.invalidateQueries({ queryKey: ["board"] }));
+          }}
+          onClose={() => setSettingsOpen(false)}
+        />
+      ) : null}
 
       <DeleteIssue
         theme={theme}
@@ -680,15 +718,15 @@ function BoardScreen({ theme, layout, navigation, params, openScreen }: PluginSc
           toast.show(`Deleted ${cardRef(card)}.`);
         }}
       />
-      <Modal title="Archive all done cards" open={clearingDone} onOpenChange={setClearingDone}>
+      <Modal title="Archive all done cards" open={!!clearingDone} onOpenChange={(open) => !open && setClearingDone(null)}>
         <Modal.Content>
           <Text style={{ color: theme.colors.foreground, fontSize: 14, lineHeight: 20 }}>
-            Hide the {byColumn.get("done")!.length} cards shown in Done? Each issue gets the kanban:archived label and stays closed as
+            Hide the {(clearingDone && byColumn.get(clearingDone.id)?.length) ?? 0} cards shown in {clearingDone?.title}? Each issue gets the kanban:archived label and stays closed as
             completed. Remove the label on GitHub to bring a card back.
           </Text>
           <View style={{ flexDirection: "row", gap: 8 }}>
             <Button theme={theme} label="Archive all" icon="Archive" primary onPress={clearDone} />
-            <Button theme={theme} label="Cancel" onPress={() => setClearingDone(false)} />
+            <Button theme={theme} label="Cancel" onPress={() => setClearingDone(null)} />
           </View>
         </Modal.Content>
       </Modal>
@@ -705,7 +743,8 @@ function BoardScreen({ theme, layout, navigation, params, openScreen }: PluginSc
           draft={drafts.get(card.key)}
           saving={update.isPending}
           onClose={close}
-          onMove={(column) => move.mutate({ card, column })}
+          columns={columns}
+          onMove={(column) => moveTo(card, column)}
           onUpdate={updateCard}
           onOpenLabels={(button) => menu.open("card-labels", button)}
           boardId={boardId ?? null}
@@ -714,7 +753,7 @@ function BoardScreen({ theme, layout, navigation, params, openScreen }: PluginSc
             if (!alone) setOpenCard(null);
             navigation?.openAgent({ agentId });
           }}
-          onBuildStarted={() => move.mutate({ card, column: "in-progress" })}
+          onBuildStarted={() => card.column !== "in-progress" && move.mutate({ card, column: "in-progress" })}
           onArchive={() => {
             close();
             archiveCard(card);
@@ -737,6 +776,11 @@ function BoardScreen({ theme, layout, navigation, params, openScreen }: PluginSc
   );
 }
 
+function WhenShown({ run }: { run(): void }) {
+  useLayoutEffect(run, []);
+  return null;
+}
+
 function Message({
   styles,
   text,
@@ -757,6 +801,7 @@ function Message({
 function Column({
   theme,
   column,
+  dropping,
   title,
   width,
   cards,
@@ -775,7 +820,9 @@ function Column({
   recurring,
 }: {
   theme: Theme;
-  column: ColumnId;
+  column: string;
+  // A card from another column is over it.
+  dropping: boolean;
   title?: string;
   // Keys of the cards that came from a planned issue.
   recurring: ReadonlySet<string>;
@@ -795,7 +842,6 @@ function Column({
   shows(field: FieldId): boolean;
   quick: QuickFilters;
 }) {
-  const dropping = drag.hover === column && drag.dragging?.card.column !== column;
   return (
     <View
       ref={drag.target(column)}
@@ -814,7 +860,6 @@ function Column({
       {title ? (
         <ColumnHeading
           theme={theme}
-          column={column}
           title={title}
           count={cards.length}
           trailing={
@@ -976,7 +1021,6 @@ function CardTile({
 
 function ColumnTab({
   theme,
-  column,
   icon,
   title,
   count,
@@ -987,8 +1031,6 @@ function ColumnTab({
   onPress,
 }: {
   theme: Theme;
-  column?: ColumnId;
-  // In place of the column's dot.
   icon?: string;
   title: string;
   count: number;
@@ -1019,7 +1061,7 @@ function ColumnTab({
         backgroundColor: selected || dropping ? theme.colors.surface2 : "transparent",
       }}
     >
-      {column ? <View style={{ width: 8, height: 8, borderRadius: 4, backgroundColor: columnColor(theme, column) }} /> : <Icon name={icon!} size={12} color={theme.colors.foregroundMuted} />}
+      {icon ? <Icon name={icon} size={12} color={theme.colors.foregroundMuted} /> : null}
       <Text style={{ color: selected ? theme.colors.foreground : theme.colors.foregroundMuted, fontSize: 13 }}>
         {title} {count}
       </Text>

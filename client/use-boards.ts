@@ -129,9 +129,9 @@ function useCardMutation<Input extends { card: BoardCard }>(
 
 export function useMoveCard(boardId: string | null, onError: (error: unknown) => void) {
   const moveCard = useRpc(moveCardRpc);
-  return useCardMutation<{ card: BoardCard; column: ColumnId }>(boardId, {
-    send: ({ card, column }) => moveCard({ repo: card.repo.nameWithOwner, boardId, number: card.number, column }),
-    apply: (card, { column }) => ({ ...card, column }),
+  return useCardMutation<{ card: BoardCard; column: ColumnId; status?: string }>(boardId, {
+    send: ({ card, column, status }) => moveCard({ repo: card.repo.nameWithOwner, boardId, number: card.number, column, status }),
+    apply: (card, { column, status }) => ({ ...card, column, status: status ?? card.status }),
     onError,
   });
 }

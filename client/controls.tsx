@@ -294,21 +294,18 @@ export function DraftBadge({ theme, draft, long }: { theme: Theme; draft: DraftS
 
 export function ColumnHeading({
   theme,
-  column,
   title,
   count,
   trailing,
 }: {
   theme: Theme;
-  column: ColumnId;
   title: string;
   count: number;
   trailing?: ReactNode;
 }) {
   return (
     <View style={{ flexDirection: "row", alignItems: "center", gap: 8, paddingVertical: 4 }}>
-      <View style={{ width: 8, height: 8, borderRadius: 4, backgroundColor: columnColor(theme, column) }} />
-      <Text style={{ color: theme.colors.foreground, fontSize: 13, fontWeight: "600" }}>{title}</Text>
+      <Text style={{ flexShrink: 1, color: theme.colors.foreground, fontSize: 13, fontWeight: "600" }} numberOfLines={1}>{title}</Text>
       <Text style={{ flex: 1, color: theme.colors.foregroundMuted, fontSize: 13 }}>{count}</Text>
       {trailing}
     </View>

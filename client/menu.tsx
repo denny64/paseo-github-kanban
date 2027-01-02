@@ -92,6 +92,8 @@ export function Menu({
 }) {
   const [query, setQuery] = useState("");
   useEscape(onClose);
+  // A menu that stays open holds settings, which you read rather than search.
+  const searchable = options.length > 8 && !stay;
   const touch = useContext(Touch);
   const rootRef = useRef<View>(null);
   const behindRef = useRef<View>(null);
@@ -104,7 +106,7 @@ export function Menu({
   const shown = options.filter((option) => option.label.toLowerCase().includes(query.trim().toLowerCase()));
   // Room for every option, plus the search field and "Show all".
   // A button low on the screen gets its menu moved up instead of cut short.
-  const wanted = Math.min(MAX_HEIGHT, (options.length + (back ? 1 : 0)) * row + options.filter((option) => option.line).length * 9 + (options.length > 8 ? 44 : 0) + (onClear ? 44 : 0) + 12);
+  const wanted = Math.min(MAX_HEIGHT, (options.length + (back ? 1 : 0)) * row + options.filter((option) => option.line).length * 9 + (searchable ? 44 : 0) + (onClear ? 44 : 0) + 12);
   const top = Math.max(MARGIN, Math.min(menu.y, menu.rootHeight - MARGIN - wanted));
   return (
     <View ref={rootRef} style={{ ...FILL, zIndex: 20 }}>
@@ -153,7 +155,7 @@ export function Menu({
             <Text style={{ color: theme.colors.foregroundMuted, fontSize: 13 }}>{back.label}</Text>
           </Pressable>
         ) : null}
-        {options.length > 8 ? (
+        {searchable ? (
           // In a View, because a bare input is drawn below the see-through layer.
           <View>
             <TextInput
