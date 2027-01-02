@@ -7,7 +7,7 @@ import { sameText, type Text } from "../shared/edit";
 import { checkTasks, openTasks } from "../shared/tasks";
 import { readCard, updateCard } from "./board";
 import { readCommentsForAgent } from "./comments";
-import { draftFiles, endDraft } from "./drafts";
+import { endDraft, textBelow } from "./drafts";
 import { gh } from "./gh";
 
 // What each agent last saw of its issue. An update based on anything older is
@@ -63,9 +63,9 @@ const updateIssue = defineAgentTool({
       };
     }
     // Set while the issue is being written up for the first time. What you chose stays.
-    const files = draftFiles(repo, number);
-    const fresh = files !== undefined;
-    const next = { title: title ?? current.title, body: body === undefined ? current.body : fresh ? joinSections(body, files) : body };
+    const below = textBelow(repo, number);
+    const fresh = below !== undefined;
+    const next = { title: title ?? current.title, body: body === undefined ? current.body : fresh ? joinSections(body, below) : body };
     const saved = await updateCard({
       repo,
       boardId: null,

@@ -78,11 +78,15 @@ The three dots at the top have **Edit** for the title and description, **Open on
 
 On a phone a card is a screen of its own: Paseo's back button goes to the board. An edit you didn't save is still there when you return. Swipe between the tabs, or tap them. The title scrolls along with the description and then shows in the bar at the top.
 
-When a pull request will close the issue, a purple **Merge** button takes the place of the build button. It asks first, and uses the merge method you last used in that repo. While GitHub wouldn't allow the merge the button is off, with the reason below it. Once merged it is gray and says **Merged**. The checks are one line ("3/4 passed"); press it to see each job. The arrow beside the button has **See diff**, which opens the changes on GitHub. With a build to go on with, it has **Continue build** too. For a draft the button is gray and says **Draft**. **PR** among the fields opens the pull request on GitHub, and **Start another build** is under the three dots.
+When a pull request will close the issue, a purple **Merge** button takes the place of the build button. It asks first, and uses the merge method you last used in that repo. While GitHub wouldn't allow the merge the button is off, with the reason below it. Once merged it is gray and says **Merged**. The checks are one line ("3/4 passed"); press it to see each job. The arrow beside the button has **See diff**, which opens the changes on GitHub. For a draft the button is gray and says **Draft**. **PR** among the fields opens the pull request on GitHub, and **Start another build** is under the three dots.
+
+While the pull request is open and the builder isn't working, **Continue build** is above that button. It leads to the builder, for when it stopped halfway or something should still change. On a phone it takes the place of **Draft**, and is under the arrow beside **Merge**.
+
+Once the pull request is merged, **Create follow-up** is there instead (on a phone in place of **Merged**). It opens the window for a new issue, in the same project. The agent that writes it up gets the earlier issue, its comments and what was merged, and the new issue ends with "Follow-up to #12", which links the two on GitHub. The cross beside that line in the window leaves both out.
 
 On the board and in the list an icon shows the pull request: green when it's open, purple when it's merged, red when it can't be merged and gray for a draft. It is red for conflicts, a branch that is behind, or a required check or review that is missing. Hide it with **Pull request** under **View → Fields**.
 
-Escape closes the card, or the menu in front of it, and leaves a working agent alone. You can change the key in Paseo under **Settings → Shortcuts**. A message you didn't send is still there when you open the card again.
+Escape closes the card, or the menu in front of it, and leaves a working agent alone. While you edit it closes the card too, and asks first if you changed something. You can change the key in Paseo under **Settings → Shortcuts**. A message you didn't send is still there when you open the card again.
 
 ## Comments
 
@@ -116,7 +120,7 @@ Press **Start build**, the green button next to the issue (beside the tabs on a 
 2. Starts the agent there with the latest version of the issue and its comments attached.
 3. Moves the card to **In progress** and opens the **Build** tab with the agent's chat.
 
-It uses the agent you started last. The arrow beside the button has the options: the agent, its thinking level, the time, something to add, and the **Standard text** that goes along. Once there is a build, the button goes to it, and the options let you start another. On a narrow screen the **Build** tab takes its place, and **Start another build** is under the three dots. The tab also shows chats on the branch of a pull request that closes the issue.
+It uses the agent you started last. The arrow beside the button has the options: the agent, its thinking level, the time, something to add, and the **Standard text** that goes along. Once there is a build, the button goes to it (**Go to build**, or **Continue build** when the builder isn't working), and the options let you start another. On a narrow screen the **Build** tab takes its place, and **Start another build** is under the three dots. The tab also shows chats on the branch of a pull request that closes the issue.
 
 The first message tells the agent to tick off the issue's tasks as it finishes them, and to say in the pull request what is still open. It has a tool for that which changes nothing else in the issue, if it accepts tools from Paseo plugins; otherwise it uses `gh`.
 

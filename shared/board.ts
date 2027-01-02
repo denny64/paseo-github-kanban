@@ -74,6 +74,8 @@ export const createCardRpc = defineRpc({
     type: z.string().nullable(),
     priority: z.string().nullable(),
     labels: z.array(z.string()),
+    // The issue in the same repo this goes on from.
+    followUp: z.number().int().positive().optional(),
     // What the agent can choose from.
     fields: fieldsSchema,
     project: z.object({ projectId: z.string(), projectRootPath: z.string() }),

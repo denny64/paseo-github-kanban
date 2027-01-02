@@ -66,6 +66,7 @@ export function usePullRequest({ theme, card, small, onMenu }: {
   asking: boolean;
   pulls: { number: number; url: string; state: PullState }[];
   pull: Pull | null;
+  state: PullState | undefined;
 } {
   const toast = useToast();
   const queryClient = useQueryClient();
@@ -108,6 +109,7 @@ export function usePullRequest({ theme, card, small, onMenu }: {
 
   return {
     asking,
+    state,
     pull: pull ?? null,
     pulls: shown.map((pull) => ({ number: pull.number, url: pull.url, state: stateOf(pull) })),
     button: !state ? null : state === "merged" ? (
@@ -155,10 +157,12 @@ const stateOf = (pull: Pull) =>
 
 // The size of the build button, whose place it takes, with an arrow for the menu. Without
 // `onPress`, gray: it is merged, or still a draft.
-function PullButton({ theme, small, label, disabled, onPress, onMenu }: {
+export function PullButton({ theme, small, label, icon = "GitMerge", color: fill = MERGE_PURPLE, disabled, onPress, onMenu }: {
   theme: Theme;
   small: boolean;
   label: string;
+  icon?: string;
+  color?: string;
   disabled?: boolean;
   onPress?(): void;
   onMenu?(button: View | null): void;
@@ -166,7 +170,7 @@ function PullButton({ theme, small, label, disabled, onPress, onMenu }: {
   const ref = useRef<View>(null);
   const gray = !onPress && !disabled;
   const color = gray ? theme.colors.foregroundMuted : "#ffffff";
-  const backgroundColor = gray ? theme.colors.surface2 : MERGE_PURPLE;
+  const backgroundColor = gray ? theme.colors.surface2 : fill;
   return (
     <View ref={ref} style={{ flexDirection: "row", gap: 1, borderRadius: small ? 8 : 10, overflow: "hidden" }}>
       <Pressable
@@ -184,7 +188,7 @@ function PullButton({ theme, small, label, disabled, onPress, onMenu }: {
           opacity: disabled ? 0.5 : pressed ? 0.8 : 1,
         })}
       >
-        <Icon name="GitMerge" size={small ? 14 : 16} color={color} />
+        <Icon name={icon} size={small ? 14 : 16} color={color} />
         <Text style={{ color, fontSize: small ? 13 : 15, fontWeight: "600" }}>{label}</Text>
       </Pressable>
       {onMenu ? (

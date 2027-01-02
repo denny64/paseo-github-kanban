@@ -27,4 +27,37 @@ export function filesSection(files: readonly TextFile[]): string {
     .join("\n\n");
 }
 
+// Links the two on GitHub, without closing anything.
+export const followUpLine = (number: number) => `Follow-up to #${number}`;
+
+export type FollowUp = {
+  number: number;
+  // Null when it couldn't be read.
+  title: string | null;
+  body: string;
+  comments: string;
+  // The ones that were merged.
+  pulls: { number: number; title: string; body: string; files: string[] }[];
+};
+
+// Enough to know what was touched; a pull request can have thousands.
+const MAX_FILES = 100;
+
+// The earlier issue as the agent that writes up a follow-up gets it.
+export function followUpContext({ number, title, body, comments, pulls }: FollowUp): string {
+  if (title === null) return `The earlier issue #${number} couldn't be loaded.`;
+  return joinSections(
+    `For context only, the earlier issue #${number}: ${title}`,
+    body,
+    comments,
+    ...pulls.map(({ number, title, body, files }) =>
+      joinSections(
+        `Merged pull request #${number}: ${title}`,
+        body,
+        `Files it changed:\n${files.slice(0, MAX_FILES).map((file) => `- ${file}`).join("\n")}${files.length > MAX_FILES ? `\n- and ${files.length - MAX_FILES} more` : ""}`,
+      ),
+    ),
+  );
+}
+
 export const joinSections = (...sections: string[]) => sections.filter(Boolean).join("\n\n");

@@ -1,20 +1,20 @@
-import { openExternalUrl } from "@getpaseo/plugin/client";
+import { openExternalUrl, useAgent } from "@getpaseo/plugin/client";
 import { copyText, Icon, ScrollView, TextInput, useToast } from "@getpaseo/plugin/client/react-native";
 import { type ReactNode, type RefObject, useContext, useEffect, useRef, useState } from "react";
 import { Pressable, Text, View } from "react-native";
 import { type CardPatch, COLUMNS, type ColumnId, type DraftStatus, type Fields, type Schedule } from "../shared/board";
 import { timeAgo } from "../shared/time";
-import { Button, columnColor, DraftBadge, IconButton, inputStyle, LabelPill, PriorityTag, ScheduleBadge, Skeleton, type Theme, Touch, TypeTag } from "./controls";
+import { Button, columnColor, DraftBadge, GREEN, IconButton, inputStyle, LabelPill, PriorityTag, ScheduleBadge, Skeleton, type Theme, Touch, TypeTag } from "./controls";
 import { Comments } from "./comments";
 import { useEscape } from "./escape";
 import { MenuButton } from "./filter-bar";
 import { IssueBody } from "./issue-body";
-import { IssueChat, SkeletonLines, StartingChat, TurnWatcher, useIssueChats, useShownChat } from "./issue-chats";
+import { isWorking, IssueChat, SkeletonLines, StartingChat, TurnWatcher, useIssueChats, useShownChat } from "./issue-chats";
 import { useIssueMenu } from "./issue-menu";
 import { useKeyboardInset } from "./keyboard";
 import { Menu, type MenuOption, useMenu } from "./menu";
 import { Pager } from "./pager";
-import { PullIcon, usePullRequest, usePulls } from "./pull-request";
+import { PullButton, PullIcon, usePullRequest, usePulls } from "./pull-request";
 import { RepoIcon, RepoTag } from "./repo-icon";
 import { useBuild, useChatField, useContinueBuild } from "./start-agent";
 import type { PaseoProject } from "./paseo-types";
@@ -60,6 +60,7 @@ export function CardDetail({
   onOpenAgent,
   onArchive,
   onDelete,
+  onFollowUp,
   asking,
 }: {
   theme: Theme;
@@ -83,6 +84,8 @@ export function CardDetail({
   onOpenAgent(agentId: string): void;
   onArchive(): void;
   onDelete(): void;
+  // Write a new issue that goes on from this one.
+  onFollowUp(): void;
   // Paseo's own window is open over this one, and Escape is for that.
   asking: boolean;
 }) {
@@ -97,8 +100,8 @@ export function CardDetail({
   // The title scrolls away with the description there; then the bar above has it.
   const titleEnd = useRef(0);
   const [pastTitle, setPastTitle] = useState(false);
-  // Asking whether an edit may be thrown away.
-  const [discarding, setDiscarding] = useState(false);
+  // Asking whether an edit may be thrown away, and what to do then.
+  const [discarding, setDiscarding] = useState<"cancel" | "close" | null>(null);
   const wide = width >= TWO_COLUMNS;
   const padding = compact ? 16 : 32;
   const done = card.column === "done";
@@ -140,40 +143,71 @@ export function CardDetail({
       setAnother(false);
     },
   });
+  const shownBuild = builds.find(({ id }) => id === build);
+  const archivedBuild = !!shownBuild && !shownBuild.live;
+  const buildAgent = useAgent(shownBuild?.live ?? "");
+  // One that just started isn't known for a moment.
+  const stopped = build !== null && (archivedBuild || (!!buildAgent && !isWorking(buildAgent)));
   const builder = useBuild({
     theme,
     card,
     boardId,
     rootRef,
     writing: beingWritten,
-    built: build !== null,
+    built: build === null ? null : stopped ? "Continue build" : "Go to build",
     small: !wide,
-    onShow: () => setTab("build"),
+    onShow: () => goToBuild(),
     onStarted: (agentId) => {
       pickBuild(agentId);
       setTab("build");
       onBuildStarted();
     },
   });
-  const archivedBuild = build !== null && builds.some(({ id, live }) => id === build && !live);
-  const goToBuild = build && !done && tab !== "build" ? () => setTab("build") : undefined;
   const pullRequest = usePullRequest({ theme, card, small: !wide, onMenu: (button) => menu.open("pull", button) });
   const resume = useContinueBuild({ theme, card, boardId, rootRef, agentId: archivedBuild ? build : null, pull: pullRequest.pull?.merged ? null : pullRequest.pull, onStarted: pickBuild });
-  // A build leads to a pull request, whose button then takes this place.
-  const action = (!builder.open && pullRequest.button) || (done ? null : builder.button);
+  const merged = pullRequest.state === "merged";
+  const goToBuild = () => {
+    setTab("build");
+    // On a phone the keyboard would cover what the builder said.
+    if (wide) resume.focus();
+  };
+  // What comes next, above the button of the pull request: on with the build, or once that is
+  // merged a new issue. A phone has room for one button, so there it takes the place of a gray one.
+  const canContinue = stopped && !done && !merged;
+  const nextButton = (onMenu?: (button: View | null) => void) =>
+    merged ? (
+      <PullButton theme={theme} small={!wide} label={wide ? "Create follow-up" : "Follow-up"} icon="Plus" color={GREEN} onPress={onFollowUp} onMenu={onMenu} />
+    ) : canContinue ? (
+      <PullButton theme={theme} small={!wide} label={wide ? "Continue build" : "Continue"} icon="Hammer" color={GREEN} onPress={goToBuild} onMenu={onMenu} />
+    ) : wide && build && !done ? (
+      <PullButton theme={theme} small={false} label="Go to build" icon="ArrowRight" color={GREEN} onPress={goToBuild} />
+    ) : null;
+  const onPhone = tab === "build" && !merged ? null : nextButton(pullRequest.pull ? (button) => menu.open("pull", button) : undefined);
+  const buildButton = done ? null : builder.button;
+  const action =
+    builder.open || !pullRequest.button ? (
+      buildButton ?? (done || wide ? null : onPhone)
+    ) : wide ? (
+      <>
+        {nextButton()}
+        {pullRequest.button}
+      </>
+    ) : (
+      ((merged || pullRequest.state === "draft") && onPhone) || pullRequest.button
+    );
   const keyboard = useKeyboardInset(rootRef, chatShown || (tab === "build" && !archivedBuild));
   const typed = composer.typed || builder.typed || resume.typed;
   const changed = !!draft && (draft.title.trim() !== draft.from.title || draft.body !== plainLines(draft.from.body));
   const stopEditing = () => {
     setDraft(null);
-    setDiscarding(false);
+    setDiscarding(null);
   };
-  // Leaving steps back one level: out of the editor first, then out of the issue.
-  const leave = () => {
-    if (!draft) onClose();
-    else if (changed) setDiscarding(true);
-    else stopEditing();
+  // Cancel goes back to the issue. Closing also leaves the issue.
+  const discard = (then: "cancel" | "close") => {
+    stopEditing();
+    if (then === "close") onClose();
   };
+  const leave = () => (changed ? setDiscarding("close") : discard("close"));
   useEscape(leave, !asking && !pullRequest.asking);
   const saveDraft = () => {
     if (!draft) return;
@@ -226,8 +260,8 @@ export function CardDetail({
         {discarding ? (
           <>
             <Text style={text}>Discard your changes?</Text>
-            <Button theme={theme} label="Discard" icon="Trash2" onPress={stopEditing} />
-            <Button theme={theme} label="Keep editing" primary onPress={() => setDiscarding(false)} />
+            <Button theme={theme} label="Discard" icon="Trash2" onPress={() => discard(discarding)} />
+            <Button theme={theme} label="Keep editing" primary onPress={() => setDiscarding(null)} />
           </>
         ) : (
           <>
@@ -239,7 +273,7 @@ export function CardDetail({
               disabled={saving || !changed || !draft.title.trim()}
               onPress={saveDraft}
             />
-            <Button theme={theme} label="Cancel" disabled={saving} onPress={leave} />
+            <Button theme={theme} label="Cancel" disabled={saving} onPress={() => (changed ? setDiscarding("cancel") : discard("cancel"))} />
           </>
         )}
       </View>
@@ -267,10 +301,11 @@ export function CardDetail({
       pull: {
         options: [
           { value: "diff", label: "See diff", icon: <Icon name="FileDiff" size={14} color={theme.colors.foregroundMuted} /> },
-          ...(goToBuild ? [{ value: "build", label: "Continue build", icon: <Icon name="Hammer" size={14} color={theme.colors.foregroundMuted} /> }] : []),
+          // Beside Merge a phone has no room for a button of its own.
+          ...(!wide && canContinue && pullRequest.state !== "draft" ? [{ value: "build", label: "Continue build", icon: <Icon name="Hammer" size={14} color={theme.colors.foregroundMuted} /> }] : []),
         ],
         selected: [],
-        onSelect: (value) => (value === "build" ? goToBuild?.() : pullRequest.pull && void openExternalUrl(`${pullRequest.pull.url}/files`)),
+        onSelect: (value) => (value === "build" ? goToBuild() : pullRequest.pull && void openExternalUrl(`${pullRequest.pull.url}/files`)),
       },
       more: issueMenu(card, {
         onEdit: beingWritten
@@ -351,7 +386,7 @@ export function CardDetail({
   );
 
   const buildPage = build ? (
-    <IssueChat theme={theme} goal="build" agentId={build} chats={builds} onPick={pickBuild} onOpen={onOpenAgent} below={done || builds.some(({ live }) => live) ? null : resume.field} />
+    <IssueChat theme={theme} goal="build" agentId={build} chats={builds} onPick={pickBuild} onOpen={onOpenAgent} below={done || merged || builds.some(({ live }) => live) ? null : resume.field} />
   ) : null;
   const chatPage =
     chat && !another ? (

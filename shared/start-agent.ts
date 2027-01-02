@@ -81,7 +81,7 @@ export async function startAgent<Workspace, Config extends AgentConfig>(
     config: Config;
     prompt: string;
     goal: AgentGoal;
-    // From commentsForAgent: the attachment of an issue has no place of its own for them.
+    // From commentsForAgent, or what a follow-up goes on from: the attachment has no place of its own for them.
     comments?: string;
     // Goes on with the work that is on it, instead of starting a new one.
     branch?: string;

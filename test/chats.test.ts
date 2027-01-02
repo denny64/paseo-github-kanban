@@ -31,4 +31,6 @@ test("discussInstructions only asks for a write-up of a new issue, with the repo
   assert.match(text, /"Bug", "Feature"/);
   assert.doesNotMatch(text, /priority, one of|Images can't/);
   assert.match(discussInstructions(issue, { ...fresh, images: 1 }), /Images can't/);
+  assert.doesNotMatch(text, /follow-up/);
+  assert.match(discussInstructions(issue, { ...fresh, followUp: 7 }), /follow-up to #7/);
 });

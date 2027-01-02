@@ -118,7 +118,7 @@ export function IssueChat({
 }
 
 type AgentState = PluginAgentSnapshot;
-const isWorking = (agent: AgentState | null | undefined) => agent?.status === "running" || agent?.status === "initializing";
+export const isWorking = (agent: AgentState | null | undefined) => agent?.status === "running" || agent?.status === "initializing";
 
 function statusOf(theme: Theme, agent: AgentState): [string, string] {
   if (agent.attentionReason === "permission") return ["Needs your permission", theme.colors.statusWarning];

@@ -367,7 +367,7 @@ export function useContinueBuild({ theme, card, boardId, rootRef, agentId, pull,
   agentId: string | null;
   pull: PullRef | null;
   onStarted(agentId: string): void;
-}): { field: ReactNode; menu: ReactNode; typed: boolean } {
+}): { field: ReactNode; menu: ReactNode; typed: boolean; focus(): void } {
   const paseo = usePaseo();
   const toast = useToast();
   const menu = useMenu(rootRef);
@@ -376,6 +376,10 @@ export function useContinueBuild({ theme, card, boardId, rootRef, agentId, pull,
   const picker = useAgentPicker(card.project.projectRootPath);
   const repo = card.repo.nameWithOwner;
   const [message, setMessage] = useUnsent(`continue ${card.key}`);
+  const fieldRef = useRef<{ focus(): void } | null>(null);
+  // The field may only be drawn by the press that asks for this.
+  const [focused, setFocused] = useState(0);
+  useEffect(() => void (focused && fieldRef.current?.focus()), [focused]);
   const go = useMutation({
     mutationFn: async ({ agentId, config }: { agentId: string; config: AgentConfig }) => {
       const extra = message.trim();
@@ -412,10 +416,12 @@ export function useContinueBuild({ theme, card, boardId, rootRef, agentId, pull,
   const off = !agentId || !picker.config || go.isPending;
   return {
     typed: message.trim() !== "",
+    focus: () => setFocused((times) => times + 1),
     menu: choiceMenu(theme, menu, agentChoices(picker)),
     field: (
       <View style={{ gap: 8, margin: 12, padding: 8, borderRadius: 14, borderWidth: 1, borderColor: theme.colors.border, backgroundColor: theme.colors.surface1 }}>
         <TextInput
+          ref={fieldRef as never}
           accessibilityLabel="Message for the builder"
           value={message}
           onChangeText={setMessage}
@@ -459,8 +465,8 @@ export function useBuild({
   rootRef: RefObject<View | null>;
   // The issue is still being written up, so there is nothing to build from yet.
   writing: boolean;
-  // There is a build already: the button then goes there.
-  built: boolean;
+  // There is a build already: the button then goes there, under this name.
+  built: string | null;
   // Beside the tabs, with the options below them. A build has a tab there, so nothing leads to it.
   small: boolean;
   onStarted(agentId: string): void;
@@ -526,8 +532,8 @@ export function useBuild({
     else start.mutate(picker.config!);
   };
   // With the options open, the button always starts what they say.
-  const show = built && !open && !pending;
-  const label = show ? "Go to build" : pending ? "Starting…" : open && later ? "Schedule build" : built ? "Start another build" : "Start build";
+  const show = !!built && !open && !pending;
+  const label = show ? built : pending ? "Starting…" : open && later ? "Schedule build" : built ? "Start another build" : "Start build";
   const shortLabel = pending ? "Starting…" : open && later ? "Schedule" : "Start build";
   const off = !show && !ready;
   const openOptions = () => {

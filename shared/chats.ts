@@ -21,7 +21,7 @@ export function issueFromUrl(url: unknown): { repo: string; number: number } | n
 }
 
 type Named = { name: string };
-export type NewIssue = { types: readonly Named[]; priorities: readonly Named[]; labels: readonly Named[]; images: number };
+export type NewIssue = { types: readonly Named[]; priorities: readonly Named[]; labels: readonly Named[]; images: number; followUp?: number };
 
 const names = (options: readonly Named[]) => options.map((option) => JSON.stringify(option.name)).join(", ");
 
@@ -52,6 +52,8 @@ The issue is new and still holds the user's first message as they typed it. Writ
    - Write in the language of the message. Keep everything it asks for and don't add wishes of your own.
    - title: short and specific, without a type or number in front.
    - body: Markdown. Say what is wanted and why, then a task list ("- [ ] ...") if there are separate steps. Keep it as short as the message allows. Attached text files are kept below your text for you, so leave them out.${
+     fresh.followUp ? `\n   - It is a follow-up to #${fresh.followUp}. That issue and its merged pull request came along with your first message. Their work is done, so use them to understand the message and don't repeat them. The files you see may not have that work yet. A line that links to #${fresh.followUp} is kept below your text for you.` : ""
+   }${
      fresh.images > 0 ? "\n   - Images can't be put in the issue, so describe in the body what matters in them." : ""
    }${fields.length > 0 ? `\n   - Fill in what is still empty, following the project's own rules if it has any:\n${fields.map((line) => `     - ${line}`).join("\n")}` : ""}
 3. Then answer in a few lines. Ask what you need the user to decide, if anything; don't repeat the issue.`;

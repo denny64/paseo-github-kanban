@@ -13,7 +13,7 @@ import { Menu, type MenuOption, useMenu } from "./menu";
 import type { PaseoProject } from "./paseo-types";
 import { RepoIcon } from "./repo-icon";
 import { unsent, useAgentPicker, useUnsent } from "./start-agent";
-import { boardCard, type BoardRepo, cardRef, useAddDraft } from "./use-boards";
+import { type BoardCard, boardCard, type BoardRepo, cardRef, useAddDraft } from "./use-boards";
 import { isWeb } from "./web";
 
 const FILL = { position: "absolute", top: 0, right: 0, bottom: 0, left: 0 } as const;
@@ -33,6 +33,7 @@ export function NewIssue({
   onClose: close,
   onCreated,
   onOpen,
+  followUp,
 }: {
   theme: Theme;
   compact: boolean;
@@ -43,6 +44,8 @@ export function NewIssue({
   onClose(): void;
   onCreated(project: PaseoProject, card: Card): Promise<unknown>;
   onOpen(key: string): void;
+  // The issue this goes on from. Another one is another window (`key`).
+  followUp: BoardCard | null;
 }) {
   const toast = useToast();
   const addDraft = useAddDraft();
@@ -50,7 +53,9 @@ export function NewIssue({
   const rootRef = useRef<View>(null);
   const menu = useMenu(rootRef);
   const keyboard = useKeyboardInset(rootRef);
-  const [text, setText] = useUnsent(UNSENT);
+  const draftKey = followUp ? `follow-up ${followUp.key}` : UNSENT;
+  const [text, setText] = useUnsent(draftKey);
+  const [unlinked, setUnlinked] = useState(false);
   const [picked, setPicked] = useState<string | null>(null);
   const [pickedLabels, setLabels] = useState<string[]>([]);
   const [pickedType, setType] = useState<string | null>(null);
@@ -61,10 +66,11 @@ export function NewIssue({
   // On a phone you can go back while it is being created.
   useEffect(() => () => void (waitingFor.current = null), []);
   const attachments = useAttachments(open, toast.error, { text: true, drop: true });
-  const chosen = targets.find((t) => t.project.projectId === picked);
+  const chosen = targets.find((t) => (picked || !followUp ? t.project.projectId === picked : t.repo.nameWithOwner === followUp.repo.nameWithOwner));
   // Hooks need a project before there is a choice; nothing can be sent until then.
   const target = chosen ?? targets[0];
   const { project, repo, fields } = target;
+  const linked = followUp && !unlinked && followUp.repo.nameWithOwner === repo.nameWithOwner ? followUp : null;
   // A choice made for one repo may not exist in the next.
   const has = (options: { name: string }[], name: string | null) => (options.some((o) => o.name === name) ? name : null);
   const type = has(fields.types, pickedType);
@@ -97,6 +103,7 @@ export function NewIssue({
       type,
       priority,
       labels,
+      followUp: linked?.number,
       fields,
       project: { projectId: project.projectId, projectRootPath: project.projectRootPath },
       config: picker.config ? { ...picker.config } : null,
@@ -122,7 +129,7 @@ export function NewIssue({
       if (waitingFor.current === mine) setSending(false);
       toast.error(`Couldn't create the issue: ${errorMessage(error)}`);
       // Back in the field, unless you're already typing the next one.
-      setText(unsent.get(UNSENT) || input.text);
+      setText(unsent.get(draftKey) || input.text);
       setLabels((current) => (current.length > 0 ? current : input.labels));
       setType((current) => current ?? input.type);
       setPriority((current) => current ?? input.priority);
@@ -207,7 +214,7 @@ export function NewIssue({
               keyboardShouldPersistTaps="handled"
             >
               <View style={{ flex: 1, alignItems: "center", justifyContent: "center", gap: 6, padding: 16 }}>
-                <Text style={{ color: theme.colors.foreground, fontSize: 16, fontWeight: "600" }}>What's on your mind?</Text>
+                <Text style={{ color: theme.colors.foreground, fontSize: 16, fontWeight: "600" }}>{linked ? "What should happen next?" : "What's on your mind?"}</Text>
                 <Text style={{ ...muted, maxWidth: 400, textAlign: "center" }}>
                   {picker.config || waiting
                     ? `Your message is saved as an issue right away. Then ${agentName} reads the code, writes the title and description, and asks what it needs to know.`
@@ -217,6 +224,15 @@ export function NewIssue({
             </ScrollView>
             <View style={{ padding: 12, borderTopWidth: 1, borderTopColor: theme.colors.border }}>
               <View style={{ gap: 8, padding: 8, borderRadius: 14, borderWidth: 1, borderColor: theme.colors.border, backgroundColor: theme.colors.surface1 }}>
+                {linked ? (
+                  <View accessibilityLabel={`Follow-up to #${linked.number}`} style={{ flexDirection: "row", alignItems: "center", gap: 6, paddingLeft: 6 }}>
+                    <Icon name="CornerDownRight" size={14} color={theme.colors.foregroundMuted} />
+                    <Text style={{ flexShrink: 1, color: theme.colors.foregroundMuted, fontSize: 13 }} numberOfLines={1}>
+                      Follow-up to #{linked.number} {linked.title}
+                    </Text>
+                    <IconButton theme={theme} icon="X" size={14} accessibilityLabel="Don't link to that issue" onPress={() => setUnlinked(true)} />
+                  </View>
+                ) : null}
                 {attachments.images.length + attachments.files.length > 0 ? (
                   <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8, padding: 6 }}>
                     <AttachmentThumbs theme={theme} attachments={attachments} />

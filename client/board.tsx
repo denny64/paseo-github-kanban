@@ -116,10 +116,14 @@ function BoardScreen({ theme, layout, navigation, params, openScreen }: PluginSc
     if (alone) return void (goBack() || openScreen({ screenId: "board" }));
     setOpenCard(null);
     setCreating(false);
+    setFollowKey(null);
   };
   const [deleting, setDeleting] = useState<BoardCard | null>(null);
   const [clearingDone, setClearingDone] = useState(false);
   const [creating, setCreating] = useState(!!params.new);
+  // The issue a new one goes on from.
+  const [followKey, setFollowKey] = useState<string | null>(params.follow ?? null);
+  const followUp = (followKey && boards.cards.find((c) => c.key === followKey)) || null;
   const startCreating = boards.repos.length > 0 ? () => (compact ? openOnPhone({ new: "1" }) : setCreating(true)) : undefined;
   // The column a phone shows, by its place.
   const [inView, setInView] = useState(lastColumn);
@@ -528,6 +532,8 @@ function BoardScreen({ theme, layout, navigation, params, openScreen }: PluginSc
 
       {boards.repos.length > 0 ? (
         <NewIssue
+          key={followUp?.key ?? ""}
+          followUp={followUp}
           theme={theme}
           compact={layout.compact}
           open={creating}
@@ -542,6 +548,7 @@ function BoardScreen({ theme, layout, navigation, params, openScreen }: PluginSc
           onOpen={(key) => {
             // In this same window, which on a phone is this same screen.
             setCreating(false);
+            setFollowKey(null);
             setOpenCard(key);
           }}
         />
@@ -599,6 +606,12 @@ function BoardScreen({ theme, layout, navigation, params, openScreen }: PluginSc
             archiveCard(card);
           }}
           onDelete={() => setDeleting(card)}
+          onFollowUp={() => {
+            if (compact) return openOnPhone({ new: "1", follow: card.key });
+            setOpenCard(null);
+            setFollowKey(card.key);
+            setCreating(true);
+          }}
           asking={!!deleting}
         />
       ) : null}
