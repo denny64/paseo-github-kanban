@@ -134,6 +134,8 @@ function BoardScreen({ theme, layout, navigation, params, openScreen }: PluginSc
   // Opened as a screen of its own, so there is no board behind it.
   const alone = compact && !!(params.issue || params.new || params.plan);
   const [openCard, setOpenCard] = useState<string | null>(params.issue ?? null);
+  // A screen is over the board. The browser then scrolls it back to the start, which is no place to
+  // remember. It ends with a new width or, as the app keeps the width, with a touch on the board.
   const away = useRef(false);
   const openOnPhone = (params: Record<string, string>) => {
     lastColumn = inView;
@@ -583,7 +585,7 @@ function BoardScreen({ theme, layout, navigation, params, openScreen }: PluginSc
     ) : null;
 
   return (
-    <View ref={drag.rootRef} style={styles.screen}>
+    <View ref={drag.rootRef} style={styles.screen} onTouchStart={() => void (away.current = false)}>
       {alone ? null : (
         <>
           <View style={styles.header}>
