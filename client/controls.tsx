@@ -122,7 +122,7 @@ export function Button({
 }
 
 // Only the box; the row or button around it handles the press.
-export function CheckBox({ theme, checked }: { theme: Theme; checked: boolean }) {
+export function CheckBox({ theme, checked, round }: { theme: Theme; checked: boolean; round?: boolean }) {
   return (
     <View
       style={{
@@ -130,7 +130,7 @@ export function CheckBox({ theme, checked }: { theme: Theme; checked: boolean })
         height: 16,
         alignItems: "center",
         justifyContent: "center",
-        borderRadius: 4,
+        borderRadius: round ? 8 : 4,
         borderWidth: 1,
         borderColor: checked ? theme.colors.accent : theme.colors.foregroundMuted,
         backgroundColor: checked ? theme.colors.accent : "transparent",

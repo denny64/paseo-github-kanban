@@ -62,6 +62,8 @@ You can close the card at any time; the agent carries on. It works like any othe
 
 No project is selected for you, and the window asks again each time you open it. Type to search the projects; Enter picks the first one. Projects that share a GitHub repo appear once. Under the field you can switch to another project, and add a type, priority or labels. What you leave out, the agent decides.
 
+For an idea that goes for more projects, such as a better readme, select the circle in the corner of their tiles and press **Continue**. You type it once, and each project gets its own issue, written up by an agent that reads that project. Type, priority and labels are those that all of them have. The issues are created one after another, and you stay on the board. If one fails, the window keeps your text with only that project selected, so you can try again without doubles.
+
 In the browser and the desktop app you can also add images and text files: with the paperclip, by pasting, or by dropping them anywhere on the window. Text files are added to the description. Images only go to the agent, which describes them, because GitHub has no API to upload them to an issue.
 
 ## Planned issues

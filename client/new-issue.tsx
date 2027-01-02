@@ -3,7 +3,7 @@ import { Icon, ScrollView, TextInput, useToast } from "@getpaseo/plugin/client/r
 import { useEffect, useRef, useState } from "react";
 import { Pressable, Text, View } from "react-native";
 import { type Card, createCardRpc } from "../shared/board";
-import { Button, dashed, errorMessage, GREEN, IconButton, inputStyle, PriorityTag, type Theme, TypeTag } from "./controls";
+import { Button, CheckBox, dashed, errorMessage, GREEN, IconButton, inputStyle, PriorityTag, type Theme, TypeTag } from "./controls";
 import { PendingCard } from "./card-detail";
 import { useEscape } from "./escape";
 import { useKeyboardInset } from "./keyboard";
@@ -56,7 +56,10 @@ export function NewIssue({
   const draftKey = followUp ? `follow-up ${followUp.key}` : UNSENT;
   const [text, setText] = useUnsent(draftKey);
   const [unlinked, setUnlinked] = useState(false);
-  const [picked, setPicked] = useState<string | null>(null);
+  // The projects it goes to; each gets an issue of its own.
+  const [picked, setPicked] = useState<string[]>([]);
+  // How far it is, when it goes to several.
+  const [progress, setProgress] = useState<{ done: number; total: number } | null>(null);
   const [pickedLabels, setLabels] = useState<string[]>([]);
   const [pickedType, setType] = useState<string | null>(null);
   const [pickedPriority, setPriority] = useState<string | null>(null);
@@ -66,11 +69,18 @@ export function NewIssue({
   // On a phone you can go back while it is being created.
   useEffect(() => () => void (waitingFor.current = null), []);
   const attachments = useAttachments(open, toast.error, { text: true, drop: true });
-  const chosen = targets.find((t) => (picked || !followUp ? t.project.projectId === picked : t.repo.nameWithOwner === followUp.repo.nameWithOwner));
+  const chosen = targets.filter((t) => (picked.length > 0 || !followUp ? picked.includes(t.project.projectId) : t.repo.nameWithOwner === followUp.repo.nameWithOwner));
   // Hooks need a project before there is a choice; nothing can be sent until then.
-  const target = chosen ?? targets[0];
-  const { project, repo, fields } = target;
-  const linked = followUp && !unlinked && followUp.repo.nameWithOwner === repo.nameWithOwner ? followUp : null;
+  const { project, repo, fields: ownFields } = chosen[0] ?? targets[0];
+  const several = chosen.length > 1;
+  // For several projects, only what all of them have.
+  const shared = <T extends { name: string }>(own: T[], of: (target: BoardRepo) => { name: string }[]) => own.filter(({ name }) => chosen.every((t) => of(t).some((option) => option.name === name)));
+  const fields = {
+    types: shared(ownFields.types, (t) => t.fields.types),
+    priorities: shared(ownFields.priorities, (t) => t.fields.priorities),
+    labels: shared(ownFields.labels, (t) => t.fields.labels),
+  };
+  const linked = followUp && !unlinked && !several && followUp.repo.nameWithOwner === repo.nameWithOwner ? followUp : null;
   // A choice made for one repo may not exist in the next.
   const has = (options: { name: string }[], name: string | null) => (options.some((o) => o.name === name) ? name : null);
   const type = has(fields.types, pickedType);
@@ -79,35 +89,80 @@ export function NewIssue({
   const picker = useAgentPicker(project.projectRootPath);
   // Sending before the agents are known would leave the issue as you typed it.
   const waiting = !picker.config && !picker.query.isError && (picker.query.isPending || !!picker.query.data?.loading);
-  const ready = !!chosen && text.trim() !== "" && !waiting;
+  const ready = chosen.length > 0 && text.trim() !== "" && !waiting && !progress;
   const agentName = picker.config?.provider.startsWith("claude") ? "Claude" : "the agent";
   const onClose = () => {
-    setPicked(null);
+    setPicked([]);
     setSending(false);
     waitingFor.current = null;
     close();
   };
   useEscape(onClose, open);
 
+  const inputFor = ({ repo, project, fields }: BoardRepo) => ({
+    repo: repo.nameWithOwner,
+    boardId,
+    text,
+    files: attachments.files,
+    images: attachments.images,
+    type,
+    priority,
+    labels,
+    followUp: linked?.number,
+    fields,
+    project: { projectId: project.projectId, projectRootPath: project.projectRootPath },
+    config: picker.config ? { ...picker.config } : null,
+  });
+
+  // One at a time, as GitHub refuses a burst. What you typed stays until every project has its
+  // issue: should one fail, only that one is still selected, and Create tries it again.
+  const sendToAll = async () => {
+    const mine = {};
+    waitingFor.current = mine;
+    const jobs = chosen.map((target) => ({ target, input: inputFor(target) }));
+    const failed: BoardRepo[] = [];
+    const offBoard: string[] = [];
+    let problem = "";
+    for (const [done, { target, input }] of jobs.entries()) {
+      setProgress({ done, total: jobs.length });
+      try {
+        const card = boardCard(await createCard(input), target.repo, target.project);
+        if (input.config) addDraft(card);
+        if (!card.onBoard) offBoard.push(cardRef(card));
+        await onCreated(target.project, card);
+      } catch (error) {
+        failed.push(target);
+        problem = errorMessage(error);
+      }
+    }
+    setProgress(null);
+    const here = waitingFor.current === mine;
+    const created = jobs.length - failed.length;
+    if (created > 0) toast.show(`Created ${created} ${created === 1 ? "issue" : "issues"}.`);
+    if (offBoard.length > 0) toast.error(`Couldn't add ${offBoard.join(", ")} to this board.`);
+    if (failed.length > 0) {
+      toast.error(`Couldn't create the issue in ${failed.map((t) => t.project.projectDisplayName).join(", ")}: ${problem}`);
+      if (here) setPicked(failed.map((t) => t.project.projectId));
+      return;
+    }
+    // You may have closed it and typed the next idea already.
+    if (unsent.get(draftKey) === text) {
+      setText("");
+      setLabels([]);
+      setType(null);
+      setPriority(null);
+      attachments.clear();
+    }
+    if (here) onClose();
+  };
+
   const send = async () => {
     if (!ready) return;
+    if (several) return sendToAll();
     const mine = {};
     waitingFor.current = mine;
     setSending(true);
-    const input = {
-      repo: repo.nameWithOwner,
-      boardId,
-      text,
-      files: attachments.files,
-      images: attachments.images,
-      type,
-      priority,
-      labels,
-      followUp: linked?.number,
-      fields,
-      project: { projectId: project.projectId, projectRootPath: project.projectRootPath },
-      config: picker.config ? { ...picker.config } : null,
-    };
+    const input = inputFor(chosen[0]);
     // Should you close it, the window is ready for the next idea.
     setText("");
     setLabels([]);
@@ -119,7 +174,7 @@ export function NewIssue({
       if (input.config) addDraft(card);
       await onCreated(project, card);
       if (waitingFor.current === mine) {
-        setPicked(null);
+        setPicked([]);
         setSending(false);
         waitingFor.current = null;
         onOpen(card.key);
@@ -150,8 +205,13 @@ export function NewIssue({
         label: project.projectDisplayName,
         icon: <RepoIcon project={project} name={project.projectDisplayName} />,
       })),
-      selected: [project.projectId],
-      onSelect: setPicked,
+      selected: chosen.map((t) => t.project.projectId),
+      multiple: several,
+      onSelect: (id) => {
+        if (!several) setPicked([id]);
+        // The last one stays: an issue has to go somewhere.
+        else setPicked(picked.includes(id) ? picked.filter((other) => other !== id) : [...picked, id]);
+      },
     },
     type: {
       options: [auto, ...fields.types.map((t) => ({ value: t.name, label: t.name, icon: <TypeTag type={t} /> }))],
@@ -204,7 +264,7 @@ export function NewIssue({
           <Text style={{ flex: 1, color: theme.colors.foreground, fontSize: 15, fontWeight: "600" }}>New issue</Text>
           {compact ? null : <IconButton theme={theme} icon="X" size={16} accessibilityLabel="Close" onPress={onClose} />}
         </View>
-        {!chosen ? (
+        {chosen.length === 0 ? (
           <ProjectTiles theme={theme} compact={compact} targets={projects} onPick={setPicked} />
         ) : (
           <View style={{ flex: 1, minHeight: 0, paddingBottom: keyboard.clear }}>
@@ -214,11 +274,13 @@ export function NewIssue({
               keyboardShouldPersistTaps="handled"
             >
               <View style={{ flex: 1, alignItems: "center", justifyContent: "center", gap: 6, padding: 16 }}>
-                <Text style={{ color: theme.colors.foreground, fontSize: 16, fontWeight: "600" }}>{linked ? "What should happen next?" : "What's on your mind?"}</Text>
+                <Text style={{ color: theme.colors.foreground, fontSize: 16, fontWeight: "600" }}>{linked ? "What should happen next?" : several ? `One idea for ${chosen.length} projects` : "What's on your mind?"}</Text>
                 <Text style={{ ...muted, maxWidth: 400, textAlign: "center" }}>
-                  {picker.config || waiting
-                    ? `Your message is saved as an issue right away. Then ${agentName} reads the code, writes the title and description, and asks what it needs to know.`
-                    : "No agent is ready on this host, so the issue is saved as you type it."}
+                  {several
+                    ? `Each project gets its own issue.${picker.config || waiting ? ` Then ${agentName} reads the code of each, and writes an issue that fits it.` : ""}`
+                    : picker.config || waiting
+                      ? `Your message is saved as an issue right away. Then ${agentName} reads the code, writes the title and description, and asks what it needs to know.`
+                      : "No agent is ready on this host, so the issue is saved as you type it."}
                 </Text>
               </View>
             </ScrollView>
@@ -262,7 +324,7 @@ export function NewIssue({
                   {canAttach ? (
                     <IconButton theme={theme} icon="Paperclip" size={16} accessibilityLabel="Add images or text files" onPress={attachments.pick} />
                   ) : null}
-                  <MenuButton theme={theme} icon={<RepoIcon project={project} name={project.projectDisplayName} size={14} />} label={project.projectDisplayName} accessibilityLabel="Project" onOpen={(button) => menu.open("project", button)} />
+                  <MenuButton theme={theme} icon={several ? "Layers" : <RepoIcon project={project} name={project.projectDisplayName} size={14} />} label={several ? `${chosen.length} projects` : project.projectDisplayName} accessibilityLabel="Project" onOpen={(button) => menu.open("project", button)} />
                   {fields.types.length > 0 ? (
                     <MenuButton theme={theme} icon="Shapes" label={type ?? "Add type"} accessibilityLabel="Type (optional)" active={!!type} onOpen={(button) => menu.open("type", button)} />
                   ) : null}
@@ -280,7 +342,7 @@ export function NewIssue({
                     />
                   ) : null}
                   <View style={{ marginLeft: "auto" }}>
-                    <Button theme={theme} label="Create" icon="ArrowUp" accessibilityLabel="Create the issue" color={GREEN} disabled={!ready} onPress={() => void send()} />
+                    <Button theme={theme} label={progress ? `Creating ${progress.done + 1} of ${progress.total}…` : several ? `Create ${chosen.length}` : "Create"} icon="ArrowUp" accessibilityLabel={several ? "Create the issues" : "Create the issue"} color={GREEN} disabled={!ready} onPress={() => void send()} />
                   </View>
                 </View>
               </View>
@@ -310,8 +372,13 @@ export function NewIssue({
 }
 
 // The first step: every project as a tile with its icon. Typing narrows them down and Enter takes the first.
-function ProjectTiles({ theme, compact, targets, onPick }: { theme: Theme; compact: boolean; targets: BoardRepo[]; onPick(projectId: string): void }) {
+// A tap on a tile goes on with that project. The circle in its corner selects it instead, so you can
+// pick more; from then on the whole tile does that.
+function ProjectTiles({ theme, compact, targets, onPick }: { theme: Theme; compact: boolean; targets: BoardRepo[]; onPick(projectIds: string[]): void }) {
   const [query, setQuery] = useState("");
+  const [selected, setSelected] = useState<string[]>([]);
+  const toggle = (id: string) => setSelected(selected.includes(id) ? selected.filter((other) => other !== id) : [...selected, id]);
+  const press = (id: string) => (selected.length > 0 ? toggle(id) : onPick([id]));
   const wanted = query.trim().toLowerCase();
   const shown = targets.filter(({ project, repo }) => `${project.projectDisplayName} ${repo.nameWithOwner}`.toLowerCase().includes(wanted));
   return (
@@ -322,7 +389,11 @@ function ProjectTiles({ theme, compact, targets, onPick }: { theme: Theme; compa
           accessibilityLabel="Search projects"
           value={query}
           onChangeText={setQuery}
-          onSubmitEditing={() => wanted && shown.length > 0 && onPick(shown[0].project.projectId)}
+          onSubmitEditing={() => {
+            if (!wanted || shown.length === 0) return;
+            press(shown[0].project.projectId);
+            setQuery("");
+          }}
           placeholder="Search projects"
           placeholderTextColor={theme.colors.foregroundMuted}
           // On a phone the keyboard would cover the tiles.
@@ -333,41 +404,59 @@ function ProjectTiles({ theme, compact, targets, onPick }: { theme: Theme; compa
       <ScrollView style={{ flex: 1 }} contentContainerStyle={{ gap: 14, padding: compact ? 16 : 20, paddingTop: 14 }} keyboardShouldPersistTaps="handled">
         {shown.length === 0 ? <Text style={{ color: theme.colors.foregroundMuted, fontSize: 13 }}>No project found</Text> : null}
         <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 10 }}>
-          {shown.map(({ project, repo }) => (
-            <Pressable
-              key={project.projectId}
-              accessibilityRole="button"
-              accessibilityLabel={`Select ${project.projectDisplayName}`}
-              onPress={() => onPick(project.projectId)}
-              style={({ pressed, hovered }: { pressed: boolean; hovered?: boolean }) => ({
-                flexBasis: compact ? "46%" : "30%",
-                flexGrow: 1,
-                // A last row with room to spare doesn't stretch its tiles.
-                maxWidth: compact ? "48.5%" : "32.3%",
-                minWidth: 0,
-                alignItems: "center",
-                gap: 10,
-                paddingHorizontal: 10,
-                paddingVertical: 18,
-                borderRadius: 12,
-                borderWidth: 1,
-                borderColor: hovered ? theme.colors.accent : theme.colors.border,
-                backgroundColor: pressed || hovered ? theme.colors.surface2 : theme.colors.surface1,
-              })}
-            >
-              <RepoIcon project={project} name={project.projectDisplayName} size={36} />
-              <View style={{ maxWidth: "100%", alignItems: "center", gap: 2 }}>
-                <Text style={{ color: theme.colors.foreground, fontSize: 13, fontWeight: "500" }} numberOfLines={1}>
-                  {project.projectDisplayName}
-                </Text>
-                <Text style={{ color: theme.colors.foregroundMuted, fontSize: 11 }} numberOfLines={1}>
-                  {repo.nameWithOwner}
-                </Text>
+          {shown.map(({ project, repo }) => {
+            const checked = selected.includes(project.projectId);
+            return (
+              // A last row with room to spare doesn't stretch its tiles.
+              // The circle is beside the tile, not in it: a button in a button doesn't work on the web.
+              <View key={project.projectId} style={{ flexBasis: compact ? "46%" : "30%", flexGrow: 1, maxWidth: compact ? "48.5%" : "32.3%", minWidth: 0 }}>
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel={`Select ${project.projectDisplayName}`}
+                  onPress={() => press(project.projectId)}
+                  style={({ pressed, hovered }: { pressed: boolean; hovered?: boolean }) => ({
+                    alignItems: "center",
+                    gap: 10,
+                    paddingHorizontal: 10,
+                    paddingVertical: 18,
+                    borderRadius: 12,
+                    borderWidth: 1,
+                    borderColor: hovered || checked ? theme.colors.accent : theme.colors.border,
+                    backgroundColor: pressed || hovered ? theme.colors.surface2 : theme.colors.surface1,
+                  })}
+                >
+                  <RepoIcon project={project} name={project.projectDisplayName} size={36} />
+                  <View style={{ maxWidth: "100%", alignItems: "center", gap: 2 }}>
+                    <Text style={{ color: theme.colors.foreground, fontSize: 13, fontWeight: "500" }} numberOfLines={1}>
+                      {project.projectDisplayName}
+                    </Text>
+                    <Text style={{ color: theme.colors.foregroundMuted, fontSize: 11 }} numberOfLines={1}>
+                      {repo.nameWithOwner}
+                    </Text>
+                  </View>
+                </Pressable>
+                <Pressable
+                  accessibilityRole="checkbox"
+                  accessibilityState={{ checked }}
+                  aria-checked={checked}
+                  accessibilityLabel={`Also for ${project.projectDisplayName}`}
+                  onPress={() => toggle(project.projectId)}
+                  style={{ position: "absolute", top: 0, right: 0, padding: compact ? 12 : 10 }}
+                >
+                  <CheckBox theme={theme} checked={checked} round />
+                </Pressable>
               </View>
-            </Pressable>
-          ))}
+            );
+          })}
         </View>
       </ScrollView>
+      {selected.length > 0 ? (
+        <View style={{ flexDirection: "row", alignItems: "center", gap: 8, padding: 12, borderTopWidth: 1, borderTopColor: theme.colors.border }}>
+          <Text style={{ flex: 1, color: theme.colors.foregroundMuted, fontSize: 13 }}>{selected.length} selected</Text>
+          <Button theme={theme} label="Clear" onPress={() => setSelected([])} />
+          <Button theme={theme} label="Continue" icon="ArrowRight" color={GREEN} onPress={() => onPick(selected)} />
+        </View>
+      ) : null}
     </View>
   );
 }
