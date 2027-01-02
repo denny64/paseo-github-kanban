@@ -101,6 +101,41 @@ async function loadAgentOptions(paseo: PaseoApi, cwd: string) {
   return { options, loading: entries.some((entry) => entry.status === "loading") };
 }
 
+function choose(options: AgentOption[], wanted: string | null | undefined, level: string | null | undefined) {
+  const agent = options.find((o) => o.value === wanted) ?? (options[0] as AgentOption | undefined);
+  // A level the new model doesn't have falls back to its default.
+  const thinking = agent?.thinking.find((t) => t.value === level)?.value ?? agent?.defaultThinking ?? agent?.thinking[0]?.value;
+  const config = agent && (thinking ? { ...agent.config, thinkingOptionId: thinking } : agent.config);
+  return { agent, thinking, config };
+}
+
+// The agent you used last, without asking.
+export async function savedAgent(paseo: PaseoApi, cwd: string, saved: { agent: string | null; thinking: string | null }): Promise<PaseoAgentConfig> {
+  for (let tries = 0; ; tries += 1) {
+    const { options, loading } = await loadAgentOptions(paseo, cwd);
+    // Just after a start Paseo may still be looking which ones there are.
+    const known = options.some((option) => option.value === saved.agent);
+    const { config } = choose(options, saved.agent, saved.thinking);
+    if (config && (known || !loading || tries >= 5)) return config;
+    if (!loading || tries >= 5) throw new Error("No agents are ready on this host.");
+    await new Promise((resolve) => setTimeout(resolve, 2_000));
+  }
+}
+
+// Starts a builder on an issue as it is on GitHub now.
+export function useStartBuild(boardId: string | null) {
+  const paseo = usePaseo();
+  const readCard = useRpc(updateCardRpc);
+  const listComments = useRpc(listCommentsRpc);
+  return async (card: BoardCard, config: AgentConfig, promptFor?: (latest: Card) => string) => {
+    const repo = card.repo.nameWithOwner;
+    // The discussion may have changed the issue a moment ago, and the builder only
+    // knows what it is given. Without a change, this answers with the card as it is.
+    const [latest, { comments }] = await Promise.all([readCard({ repo, boardId, number: card.number }), listComments({ repo, number: card.number })]);
+    return startAgent(paseo, { card: latest, comments: commentsForAgent(comments), project: card.project, config, prompt: promptFor?.(latest) ?? buildPrompt(latest, repo), goal: "build" });
+  };
+}
+
 // Agent and thinking level for a new agent in `cwd`, defaulting to the last ones started, or to `picked`.
 export function useAgentPicker(cwd: string, picked?: { agent: string; thinking: string | null }) {
   const paseo = usePaseo();
@@ -115,13 +150,7 @@ export function useAgentPicker(cwd: string, picked?: { agent: string; thinking: 
 
   const options = query.data?.options ?? [];
   const saved = settings.status === "ready" ? settings.values : null;
-  const agent = options.find((o) => o.value === (pickedAgent ?? saved?.agent)) ?? options[0];
-  // A level the new model doesn't have falls back to its default.
-  const thinking =
-    agent?.thinking.find((t) => t.value === (pickedThinking ?? saved?.thinking))?.value ??
-    agent?.defaultThinking ??
-    agent?.thinking[0]?.value;
-  const config = agent && (thinking ? { ...agent.config, thinkingOptionId: thinking } : agent.config);
+  const { agent, thinking, config } = choose(options, pickedAgent ?? saved?.agent, pickedThinking ?? saved?.thinking);
 
   const remember = () => {
     if (settings.status !== "ready" || !agent) return;
@@ -458,11 +487,9 @@ export function useBuild({
   onStarted(agentId: string): void;
   onShow(): void;
 }): { button: ReactNode; options: ReactNode; menu: ReactNode; typed: boolean; open: boolean; openOptions(): void } {
-  const paseo = usePaseo();
+  const startBuild = useStartBuild(boardId);
   const toast = useToast();
   const menu = useMenu(rootRef);
-  const readCard = useRpc(updateCardRpc);
-  const listComments = useRpc(listCommentsRpc);
   const picker = useAgentPicker(card.project.projectRootPath);
   const repo = card.repo.nameWithOwner;
   const [open, setOpen] = useState(false);
@@ -479,12 +506,7 @@ export function useBuild({
   const later = presets.find((p) => p.at === when);
 
   const start = useMutation({
-    mutationFn: async (config: AgentConfig) => {
-      // The discussion may have changed the issue a moment ago, and the builder only
-      // knows what it is given. Without a change, this answers with the card as it is.
-      const [latest, { comments }] = await Promise.all([readCard({ repo, boardId, number: card.number }), listComments({ repo, number: card.number })]);
-      return startAgent(paseo, { card: latest, comments: commentsForAgent(comments), project: card.project, config, prompt: promptFor(latest), goal: "build" });
-    },
+    mutationFn: (config: AgentConfig) => startBuild(card, config, promptFor),
     onSuccess: (agentId) => {
       picker.remember();
       if (scheduled) schedules.cancel.mutate(scheduled);

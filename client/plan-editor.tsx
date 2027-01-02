@@ -4,6 +4,7 @@ import { Pressable, Text, View } from "react-native";
 import type { Fields, Plan, PlanInput } from "../shared/board";
 import { type Every, firstRun, isWall, UNITS, wallOf } from "../shared/recurring";
 import { Button, CheckBox, errorMessage, GREEN, IconButton, inputStyle, PriorityTag, TextAction, type Theme, Touch, TypeTag } from "./controls";
+import { Choice, Section } from "./dialog";
 import { useEscape } from "./escape";
 import { MenuButton } from "./filter-bar";
 import { useKeyboardInset } from "./keyboard";
@@ -331,31 +332,6 @@ const toggle = (list: string[], value: string) => (list.includes(value) ? list.f
 const unitLabel = (unit: Every["unit"], count: number) => (count === 1 ? unit : `${unit}s`);
 // Another agent for a plan that builds: kept by the picker, not in the draft.
 const picksAgent = (plan: Plan, { agent, thinking }: ReturnType<typeof useAgentPicker>) => !!plan.build && !!agent && (agent.value !== plan.build.agent || (thinking ?? null) !== plan.build.thinking);
-
-function Section({ theme, title, trailing, children }: { theme: Theme; title: string; trailing?: ReactNode; children: ReactNode }) {
-  return (
-    <View style={{ gap: 8 }}>
-      <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", minHeight: 20 }}>
-        <Text style={{ color: theme.colors.foreground, fontSize: 13, fontWeight: "600" }}>{title}</Text>
-        {trailing}
-      </View>
-      {children}
-    </View>
-  );
-}
-
-function Choice({ theme, selected, label, onPress }: { theme: Theme; selected: boolean; label: string; onPress(): void }) {
-  const touch = useContext(Touch);
-  const color = selected ? theme.colors.accent : theme.colors.foregroundMuted;
-  return (
-    <Pressable accessibilityRole="radio" accessibilityState={{ checked: selected }} aria-checked={selected} accessibilityLabel={label} onPress={onPress} style={{ flexDirection: "row", alignItems: "center", gap: 10, minHeight: touch ? 40 : 26 }}>
-      <View style={{ width: 16, height: 16, alignItems: "center", justifyContent: "center", borderRadius: 8, borderWidth: 1, borderColor: color }}>
-        {selected ? <View style={{ width: 8, height: 8, borderRadius: 4, backgroundColor: color }} /> : null}
-      </View>
-      <Text style={{ color: theme.colors.foreground, fontSize: 13 }}>{label}</Text>
-    </Pressable>
-  );
-}
 
 // For the browser's own icon in the field.
 const isDark = (hex: string) => /^#[0-7]/.test(hex);

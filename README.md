@@ -34,7 +34,7 @@ The list has your own projects, those of your organizations, and those linked to
 
 Without a board, or when you pick **All issues, by kanban label**, every issue is shown and the labels `kanban:in-progress` and `kanban:in-review` decide the column.
 
-Drag a card to another column to move it. On touch screens, long-press it first. You can also change the status in the card view. Moving a card changes its status or label, or closes or reopens the issue. You can manage the same board from GitHub, the `gh` CLI, or an agent. Columns keep a minimum width; when they don't fit, the board scrolls sideways, also while you drag. On a phone you see one column and the edge of the next: swipe to it, or tap its name above. You can drop a card on those names too.
+Drag a card to another column to move it. On touch screens, long-press it first. You can also change the status in the card view. Moving a card changes its status or label, or closes or reopens the issue. Dragging an issue from To do to In progress asks whether to start the build too. It remembers your answer unless you untick that, and **Board settings** has the same choice. An issue that already has a build, or a start of its own planned, just moves. You can manage the same board from GitHub, the `gh` CLI, or an agent. Columns keep a minimum width; when they don't fit, the board scrolls sideways, also while you drag. On a phone you see one column and the edge of the next: swipe to it, or tap its name above. You can drop a card on those names too.
 
 In the card view, setting the status to **Done** closes the issue as completed. **Archive**, under the three dots, hides the card. An open issue is closed as "not planned". A done issue stays closed as completed and gets the `kanban:archived` label. Reopen the issue, or remove the label, on GitHub to bring it back.
 
@@ -44,7 +44,7 @@ The chain at the top copies the link to the issue.
 
 To clear out Done, point at a done card and use its archive button (on a phone it's always there), or **Archive all** under the three dots in the Done column's heading.
 
-The board refreshes every 5 minutes, when you come back to it and when you press refresh. The button beside that opens the same board on GitHub. On a phone both are under **View**. The number next to **Kanban** in the sidebar is how many issues are in review, whatever the board is filtered on. It refreshes every 5 minutes too, also while the board is closed.
+The board refreshes every 5 minutes and when you come back to it. The three dots at the top have **Refresh**, **Open on GitHub** and **Board settings**. On a phone they are under **View**. The number next to **Kanban** in the sidebar is how many issues are in review, whatever the board is filtered on. It refreshes every 5 minutes too, also while the board is closed.
 
 ## New issues
 

@@ -36,6 +36,8 @@ import { DeleteIssue, RightClick, useIssueMenu } from "./issue-menu";
 import { ListView } from "./list-view";
 import { Menu, type MenuOption, useMenu } from "./menu";
 import { NewIssue } from "./new-issue";
+import { BoardSettingsDialog } from "./board-settings";
+import { useDragBuild } from "./drag-build";
 import { PlanEditor } from "./plan-editor";
 import { PLANNED, PlannedColumn, PlannedList } from "./plans";
 import { CardPull } from "./pull-request";
@@ -109,7 +111,12 @@ function BoardScreen({ theme, layout, navigation, params, openScreen }: PluginSc
   const move = useMoveCard(boardId ?? null, (error) => toast.error(`Couldn't move the card: ${errorMessage(error)}`));
   const archive = useArchiveCard(boardId ?? null, (error) => toast.error(`Couldn't archive the card: ${errorMessage(error)}`));
   const update = useUpdateCard(boardId ?? null, (error) => toast.error(`Couldn't save the change: ${errorMessage(error)}`));
-  const drag = useCardDrag((card, column) => move.mutate({ card, column }));
+  const dragBuild = useDragBuild({ theme, boardId: boardId ?? null, prefs, updatePrefs, move: (card) => move.mutate({ card, column: "in-progress" }) });
+  const drag = useCardDrag((card, column) => {
+    if (card.column === "todo" && column === "in-progress") void dragBuild.drop(card, schedules.has(card.key) || (drafts.has(card.key) && !drafts.get(card.key)!.error));
+    else move.mutate({ card, column });
+  });
+  const [settingsOpen, setSettingsOpen] = useState(false);
 
   const { compact } = layout;
   // Opened as a screen of its own, so there is no board behind it.
@@ -162,6 +169,7 @@ function BoardScreen({ theme, layout, navigation, params, openScreen }: PluginSc
   useEffect(() => showTab(true), [inView]);
   const menu = useMenu(drag.rootRef);
   const newRef = useRef<View>(null);
+  const moreRef = useRef<View>(null);
   const issueMenu = useIssueMenu(theme);
   const openIssueMenu = (key: string, at: { x: number; y: number }) => menu.openAt(ISSUE_MENU + key, at);
   const menuKey = menu.menu?.id.startsWith(ISSUE_MENU) ? menu.menu.id.slice(ISSUE_MENU.length) : null;
@@ -379,6 +387,21 @@ function BoardScreen({ theme, layout, navigation, params, openScreen }: PluginSc
   function menuContent(): { options: MenuOption[]; selected: string[]; multiple?: boolean; stay?: boolean; onSelect(value: string): void; onClear?(): void; back?: { label: string; onPress(): void } } | null {
     const id = menu.menu?.id;
     const filterId = FILTER_IDS.find((f) => f === id);
+    const icon = (name: string) => <Icon name={name} size={14} color={theme.colors.foregroundMuted} />;
+    const boardActions = [
+      { value: "refresh", label: boards.fetching ? "Refreshing…" : "Refresh", icon: icon("RotateCw") },
+      { value: "github", label: "Open on GitHub", icon: icon("ExternalLink") },
+      { value: "settings", label: "Board settings", icon: icon("Settings") },
+    ];
+    const act = (value: string) => {
+      if (value === "refresh") refresh();
+      else if (value === "github") openOnGitHub();
+      else {
+        menu.close();
+        setSettingsOpen(true);
+      }
+    };
+    if (id === "more") return { options: boardActions, selected: [], onSelect: act };
     if (id === "filter") {
       return {
         options: filterMenu(filters, options),
@@ -388,7 +411,6 @@ function BoardScreen({ theme, layout, navigation, params, openScreen }: PluginSc
       };
     }
     if (id === "view") {
-      const icon = (name: string) => <Icon name={name} size={14} color={theme.colors.foregroundMuted} />;
       const hiddenCount = fieldsFor(view).filter((field) => !shows(field.id)).length;
       return {
         options: [
@@ -397,11 +419,11 @@ function BoardScreen({ theme, layout, navigation, params, openScreen }: PluginSc
           { value: "sort", label: "Sort by", icon: icon("ArrowUpDown"), detail: SORTS.find((s) => s.id === sort.by)!.label, more: true, line: true },
           { value: "reverse", label: "Reverse the order", icon: icon(sort.reverse ? "ArrowUpNarrowWide" : "ArrowDownWideNarrow") },
           { value: "fields", label: "Fields", icon: icon("Eye"), detail: hiddenCount > 0 ? `${hiddenCount} hidden` : undefined, more: true },
-          // A desktop has buttons for these.
+          // A desktop has a menu of its own for these.
           ...(compact
             ? [
-                { value: "refresh", label: boards.fetching ? "Refreshing…" : "Refresh", icon: icon("RotateCw"), line: true },
-                { value: "github", label: "Open on GitHub", icon: icon("ExternalLink") },
+                { ...boardActions[0], line: true },
+                ...boardActions.slice(1),
               ]
             : []),
         ],
@@ -410,8 +432,7 @@ function BoardScreen({ theme, layout, navigation, params, openScreen }: PluginSc
         onSelect: (value) => {
           if (value === "board" || value === "list") updatePrefs({ view: value });
           else if (value === "reverse") updatePrefs({ sort: { ...sort, reverse: !sort.reverse } });
-          else if (value === "refresh") refresh();
-          else if (value === "github") openOnGitHub();
+          else if (boardActions.some((action) => action.value === value)) act(value);
           else menu.go(value);
         },
       };
@@ -541,8 +562,9 @@ function BoardScreen({ theme, layout, navigation, params, openScreen }: PluginSc
             {compact ? null : (
               <>
                 <View style={styles.spacer} />
-                <IconButton theme={theme} icon="RotateCw" accessibilityLabel={boards.fetching ? "Refreshing" : "Refresh from GitHub"} onPress={refresh} />
-                <IconButton theme={theme} icon="ExternalLink" accessibilityLabel={boardUrl ? "Open this board on GitHub" : "Open your issues on GitHub"} onPress={openOnGitHub} />
+                <View ref={moreRef}>
+                  <IconButton theme={theme} icon="Ellipsis" size={16} accessibilityLabel="More for this board" onPress={() => menu.open("more", moreRef.current)} />
+                </View>
               </>
             )}
             {boards.repos.length > 0 ? (
@@ -605,6 +627,9 @@ function BoardScreen({ theme, layout, navigation, params, openScreen }: PluginSc
       {planOpen && boards.repos.length > 0 && (planOpen === "new" || shownPlan) ? (
         <PlanEditor key={planOpen} theme={theme} compact={layout.compact} plan={shownPlan} targets={boards.repos} boardId={boardId ?? null} onClose={close} />
       ) : null}
+
+      {dragBuild.dialog}
+      {settingsOpen ? <BoardSettingsDialog theme={theme} prefs={prefs} updatePrefs={updatePrefs} onClose={() => setSettingsOpen(false)} /> : null}
 
       <DeleteIssue
         theme={theme}

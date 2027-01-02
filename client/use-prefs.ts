@@ -4,7 +4,7 @@ import { boardSettings } from "../shared/board";
 import { NO_FILTERS } from "../shared/filters";
 
 type Saved = Extract<ReturnType<typeof useSettings<(typeof boardSettings)["schema"]>>, { status: "ready" }>["values"];
-export type Prefs = Pick<Saved, "view" | "sort" | "filters" | "board" | "hidden">;
+export type Prefs = Pick<Saved, "view" | "sort" | "filters" | "board" | "hidden" | "dragBuild"> & Readonly<Pick<Saved, "agent" | "thinking">>;
 
 const SAVE_DELAY = 600;
 
@@ -38,6 +38,10 @@ export function usePrefs(): { prefs: Prefs; ready: boolean; update(patch: Partia
       filters: changed.filters ?? saved?.filters ?? NO_FILTERS,
       board: changed.board !== undefined ? changed.board : (saved?.board ?? null),
       hidden: changed.hidden ?? saved?.hidden ?? [],
+      dragBuild: changed.dragBuild ?? saved?.dragBuild ?? "ask",
+      // Set by whatever starts an agent, not here.
+      agent: saved?.agent ?? null,
+      thinking: saved?.thinking ?? null,
     },
     update(patch) {
       setChanged((current) => ({ ...current, ...patch }));

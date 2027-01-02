@@ -289,6 +289,8 @@ export const boardSettings = defineSettings({
       .default({ repos: [], types: [], priorities: [], labels: [] }),
     // A GitHub project id, "labels" for no project, or null to use your only open project.
     board: z.string().nullable().default(null),
+    // Dragging an issue from To do to In progress: also start a build?
+    dragBuild: z.enum(["ask", "always", "never"]).default("ask"),
     // Fields left off the cards and rows.
     hidden: z.array(z.string()).default([]),
   }),
