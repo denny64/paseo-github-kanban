@@ -68,3 +68,41 @@ export function setTask(body: string, line: number, text: string, checked: boole
   lines[line] = lines[line].replace(/\[[ xX]\]/, checked ? "[x]" : "[ ]");
   return lines.join("\n");
 }
+
+// How an agent may write an item down: with its list marker, or without the Markdown marks.
+const plainItem = (text: string) =>
+  text
+    .replace(/^\s*(?:[-*+]|\d+[.)])\s+\[[ xX]\]\s+/, "")
+    .replace(/[*_`]/g, "")
+    .replace(/\s+/g, " ")
+    .trim()
+    .toLowerCase();
+
+// Ticks or unticks items by their text. `missing` are the ones that aren't in the list;
+// of two items with the same text, the first that still has to change is taken.
+export function checkTasks(body: string, wanted: readonly string[], checked: boolean): { body: string; missing: string[] } {
+  const missing: string[] = [];
+  for (const name of wanted) {
+    const same = splitBody(body).filter((part) => part.kind === "task" && plainItem(part.text) === plainItem(name));
+    const item = same.find((part) => part.kind === "task" && part.checked !== checked) ?? same[0];
+    if (item?.kind !== "task") missing.push(name);
+    else body = setTask(body, item.line, item.text, checked) ?? body;
+  }
+  return { body, missing };
+}
+
+// The items that still have to be done.
+export const openTasks = (body: string): string[] => splitBody(body).flatMap((part) => (part.kind === "task" && !part.checked ? [part.text] : []));
+
+// The first line with words in it, without Markdown marks, to show an answer on one line.
+export function firstLine(text: string): string | null {
+  for (const line of text.split("\n")) {
+    const plain = line
+      .replace(/^\s*(?:#+|>|[-*+]|\d+\.)\s+/, "")
+      .replace(/\[([^\]]*)\]\([^)]*\)/g, "$1")
+      .replace(/\*\*|__|`/g, "")
+      .trim();
+    if (/[\p{L}\p{N}]/u.test(plain)) return plain;
+  }
+  return null;
+}

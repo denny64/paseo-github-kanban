@@ -12,6 +12,7 @@ import type {
 } from "../shared/board";
 import { ARCHIVED_LABEL, type ColumnId, columnFor, KANBAN_LABELS, labelChanges, statusForColumn } from "../shared/columns";
 import { editFlags } from "../shared/edit";
+import { cardPull, type RawCardPull } from "../shared/pulls";
 import { openBoards, type RawProject } from "../shared/projects";
 import { setTask } from "../shared/tasks";
 import { gh, graphql } from "./gh";
@@ -32,12 +33,13 @@ type RawIssue = {
   stateReason: string | null;
   createdAt: string;
   updatedAt: string;
+  viewerCanDelete: boolean;
   labels: Nodes<{ name: string; color: string }>;
   assignees: Nodes<{ login: string }>;
   issueType: { name: string; color: string } | null;
   issueFieldValues: Nodes<{ name?: string; color?: string; field?: { name?: string } }>;
-  // Pull requests that will close this issue when merged.
-  closedByPullRequestsReferences: Nodes<{ state: string }>;
+  // Pull requests that will close this issue when merged, or did. GitHub leaves out the ones closed without merging.
+  closedByPullRequestsReferences: Nodes<RawCardPull>;
   // Only asked for when a GitHub project decides the columns.
   projectItems?: Nodes<{ id: string; project: { id: string }; fieldValueByName: { name?: string } | null }>;
 };
@@ -52,14 +54,16 @@ const priorityField = (raw: RawFields) => raw.issueFields?.nodes.find((field) =>
 // Reading projects needs a token scope that `gh auth login` doesn't give, so
 // the query leaves them out unless a project is in use.
 const issueFields = (boardId: string | null) => `
-  id number title body url state stateReason createdAt updatedAt
+  id number title body url state stateReason createdAt updatedAt viewerCanDelete
   labels(first: 30) { nodes { name color } }
   assignees(first: 10) { nodes { login } }
   issueType { name color }
   issueFieldValues(first: 20) {
     nodes { ... on IssueFieldSingleSelectValue { name color field { ... on IssueFieldSingleSelect { name } } } }
   }
-  closedByPullRequestsReferences(first: 10, includeClosedPrs: false) { nodes { state } }
+  closedByPullRequestsReferences(first: 10, includeClosedPrs: false) {
+    nodes { state isDraft mergeable mergeStateStatus commits(last: 1) { nodes { commit { statusCheckRollup { state } } } } }
+  }
   ${
     boardId
       ? `projectItems(first: 20, includeArchived: false) {
@@ -107,10 +111,12 @@ function toCard(raw: RawIssue, fields: RawFields, boardId: string | null): Card 
       : null,
     createdAt: raw.createdAt,
     updatedAt: raw.updatedAt,
+    pull: cardPull(raw.closedByPullRequestsReferences.nodes),
+    canDelete: raw.viewerCanDelete,
   };
 }
 
-const PROJECT = "id title closed owner { ... on User { login } ... on Organization { login } }";
+const PROJECT = "id title url closed owner { ... on User { login } ... on Organization { login } }";
 
 // The open GitHub projects you can use: your own, those of your organizations, and
 // those linked to a repo you work on. Empty when gh may not read them: the board then uses labels.
@@ -229,7 +235,7 @@ async function readIssue(repo: string, number: number, boardId: string | null) {
   return { issue: repository.issue, fields: repository };
 }
 
-async function readCard(repo: string, number: number, boardId: string | null): Promise<Card> {
+export async function readCard(repo: string, number: number, boardId: string | null): Promise<Card> {
   const { issue, fields } = await readIssue(repo, number, boardId);
   return toCard(issue, fields, boardId);
 }
@@ -294,10 +300,13 @@ async function setStatus(issue: RawIssue, boardId: string, fieldId: string, opti
 }
 
 export async function createCard(
-  { repo, boardId, title, body, type, priority }: RpcInput<typeof createCardRpc>,
-): Promise<RpcOutput<typeof createCardRpc>> {
+  { repo, boardId, title, body, type, priority, labels }: Pick<RpcInput<typeof createCardRpc>, "repo" | "boardId" | "type" | "priority" | "labels"> & {
+    title: string;
+    body: string;
+  },
+): Promise<Card> {
   const url = await gh([
-    "issue", "create", "--repo", repo, `--title=${title}`, `--body=${body}`, ...(type ? [`--type=${type}`] : []),
+    "issue", "create", "--repo", repo, `--title=${title}`, `--body=${body}`, ...(type ? [`--type=${type}`] : []), ...labels.map((label) => `--label=${label}`),
   ]);
   const match = url.trim().match(/\/(\d+)\/?$/);
   if (!match) throw new Error(`Could not parse issue number from GitHub CLI output: ${url.trim()}`);
@@ -305,17 +314,16 @@ export async function createCard(
 
   // The issue exists now. Failing here would invite a second try and a duplicate,
   // so a missing priority or status shows on the card instead.
-  const { issue, fields } = await readIssue(repo, number, boardId);
-  await Promise.allSettled([
-    priority ? setPriority(issue, fields, priority) : null,
-    boardId
-      ? readStatusField(boardId).then((field) => {
-          const option = statusForColumn(field.options, "todo");
-          // Without a To do option it still belongs on the board.
-          return option ? setStatus(issue, boardId, field.id, option.id) : addToBoard(issue, boardId).then(() => {});
-        })
-      : null,
-  ]);
+  if (boardId || priority) {
+    const { issue, fields } = await readIssue(repo, number, boardId);
+    const addToTodo = async (boardId: string) => {
+      const field = await readStatusField(boardId);
+      const option = statusForColumn(field.options, "todo");
+      // Without a To do option it still belongs on the board.
+      await (option ? setStatus(issue, boardId, field.id, option.id) : addToBoard(issue, boardId));
+    };
+    await Promise.allSettled([priority ? setPriority(issue, fields, priority) : null, boardId ? addToTodo(boardId) : null]);
+  }
   return readCard(repo, number, boardId);
 }
 
@@ -408,4 +416,8 @@ export async function archiveCard(
     await gh(["issue", "close", String(number), "--repo", repo, "--reason", "not planned"]);
   }
   return {};
+}
+
+export async function deleteIssue(repo: string, number: number): Promise<void> {
+  await gh(["issue", "delete", String(number), "--repo", repo, "--yes"]);
 }

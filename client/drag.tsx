@@ -4,20 +4,22 @@ import {
   type GestureResponderEvent,
   type PanResponderGestureState,
   PanResponder,
-  Platform,
   type ScrollView,
   View,
 } from "react-native";
 import type { ColumnId } from "../shared/board";
 import type { BoardCard } from "./use-boards";
+import { holdScroll, isTouchWeb, isWeb } from "./web";
 
 export type Rect = { x: number; y: number; width: number; height: number };
 type Point = { x: number; y: number };
+// A column, or its tab: that one stays put when the board scrolls sideways.
+type Target = { column: ColumnId; tab: boolean };
 type Session = {
   card: BoardCard;
   pointer: Point;
   hover: ColumnId | null;
-  targets: [ColumnId, Rect][];
+  targets: (Target & { rect: Rect })[];
   // Window position of the overlay's origin plus where on the card it was grabbed.
   offset: Point | null;
   // The visible part of a board that scrolls sideways.
@@ -27,6 +29,8 @@ type Session = {
 // Dragging this close to a side of the board scrolls it.
 const EDGE = 56;
 const SCROLL_STEP = 14;
+// Touch scrolls on drag, so there a long press lifts the card first.
+const LONG_PRESS = !isWeb || isTouchWeb;
 
 export function measure(view: View | null | undefined): Promise<Rect | null> {
   return new Promise((resolve) => {
@@ -44,7 +48,7 @@ export type CardDrag = ReturnType<typeof useCardDrag>;
 // GitHub issues have no manual order, so a drop target is a column, not a slot.
 export function useCardDrag(onDrop: (card: BoardCard, column: ColumnId) => void) {
   const rootRef = useRef<View>(null);
-  const targets = useRef(new Map<ColumnId, View>()).current;
+  const targets = useRef(new Map<string, Target & { view: View }>()).current;
   const position = useRef(new Animated.ValueXY()).current;
   const session = useRef<Session | null>(null);
   const viewportRef = useRef<View>(null);
@@ -53,7 +57,7 @@ export function useCardDrag(onDrop: (card: BoardCard, column: ColumnId) => void)
   const endedAt = useRef(0);
   const [dragging, setDragging] = useState<{ card: BoardCard; width: number } | null>(null);
   const [hover, setHover] = useState<ColumnId | null>(null);
-  // Touch scrolls on drag, so there a long press arms the card first.
+  // Lifted by a long press, and waiting for the finger to move.
   const [armed, setArmed] = useState<string | null>(null);
   const latest = useRef({ onDrop, armed });
   latest.current = { onDrop, armed };
@@ -69,14 +73,16 @@ export function useCardDrag(onDrop: (card: BoardCard, column: ColumnId) => void)
     );
   };
   useEffect(() => () => clearInterval(scroll.timer), [scroll]);
+  const active = !!armed || !!dragging;
+  useEffect(() => (active ? holdScroll() : undefined), [active]);
 
   const follow = (s: Session) => {
     if (!s.offset) return;
     position.setValue({ x: s.pointer.x - s.offset.x, y: s.pointer.y - s.offset.y });
-    autoScroll(!s.viewport ? 0 : s.pointer.x > s.viewport.x + s.viewport.width - EDGE ? 1 : s.pointer.x < s.viewport.x + EDGE ? -1 : 0);
+    autoScroll(!s.viewport || s.pointer.y < s.viewport.y ? 0 : s.pointer.x > s.viewport.x + s.viewport.width - EDGE ? 1 : s.pointer.x < s.viewport.x + EDGE ? -1 : 0);
     // A column that is scrolled out of view can't be dropped on.
     const visible = !s.viewport || inside(s.pointer, s.viewport);
-    const next = (visible && s.targets.find(([, rect]) => inside(s.pointer, rect))?.[0]) || null;
+    const next = s.targets.find(({ tab, rect }) => (tab || visible) && inside(s.pointer, rect))?.column ?? null;
     if (next !== s.hover) {
       s.hover = next;
       setHover(next);
@@ -93,24 +99,25 @@ export function useCardDrag(onDrop: (card: BoardCard, column: ColumnId) => void)
       scroll.x = x;
       const s = session.current;
       if (!s || moved === 0) return;
-      for (const [, rect] of s.targets) rect.x -= moved;
+      for (const { tab, rect } of s.targets) if (!tab) rect.x -= moved;
       follow(s);
     },
     position,
     dragging,
     hover,
-    active: !!armed || !!dragging,
-    target: (column: ColumnId) => (view: View | null) => {
-      if (view) targets.set(column, view);
-      else targets.delete(column);
+    active,
+    target: (column: ColumnId, tab = false) => (view: View | null) => {
+      const key = `${column}${tab}`;
+      if (view) targets.set(key, { column, tab, view });
+      else targets.delete(key);
     },
-    arm: Platform.OS === "web" ? undefined : (key: string) => setArmed(key),
+    arm: LONG_PRESS ? (key: string) => setArmed(key) : undefined,
     disarm: () => setArmed(null),
     // Browsers can fire a click on the source card when a drag is released over it.
     justDropped: () => Date.now() - endedAt.current < 300,
     shouldStart(card: BoardCard, gesture: PanResponderGestureState) {
       if (session.current) return false;
-      return Platform.OS === "web" ? Math.hypot(gesture.dx, gesture.dy) > 6 : latest.current.armed === card.key;
+      return LONG_PRESS ? latest.current.armed === card.key : Math.hypot(gesture.dx, gesture.dy) > 6;
     },
     async start(card: BoardCard, tile: View | null, e: GestureResponderEvent) {
       const s: Session = { card, pointer: pointOf(e), hover: null, targets: [], offset: null, viewport: null };
@@ -120,10 +127,10 @@ export function useCardDrag(onDrop: (card: BoardCard, column: ColumnId) => void)
         measure(rootRef.current),
         measure(viewportRef.current),
         measure(tile),
-        ...[...targets].map(async ([id, view]) => [id, await measure(view)] as const),
+        ...[...targets.values()].map(async ({ view, ...target }) => ({ ...target, rect: await measure(view) })),
       ]);
       if (session.current !== s || !root || !rect) return;
-      s.targets = rects.flatMap(([id, r]) => (r ? [[id, r] as [ColumnId, Rect]] : []));
+      s.targets = rects.flatMap(({ rect, ...target }) => (rect ? [{ ...target, rect }] : []));
       s.viewport = viewport;
       s.offset = { x: root.x + grabbedAt.x - rect.x, y: root.y + grabbedAt.y - rect.y };
       follow(s);

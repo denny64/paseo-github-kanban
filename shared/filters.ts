@@ -4,7 +4,7 @@ export const SORTS = [
   { id: "priority", label: "Priority" },
   { id: "updated", label: "Last updated" },
   { id: "created", label: "Created" },
-  { id: "repo", label: "Repo" },
+  { id: "repo", label: "Project" },
 ] as const;
 export type SortId = (typeof SORTS)[number]["id"];
 export type Sort = { by: SortId; reverse: boolean };

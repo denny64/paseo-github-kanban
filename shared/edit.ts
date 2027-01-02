@@ -13,3 +13,9 @@ export function editFlags(current: Text, edit: Text & { from: Text }): string[] 
   }
   return flags;
 }
+
+// Whether two versions read the same. GitHub's web editor saves Windows line endings.
+export function sameText(a: Text, b: Text): boolean {
+  const plain = (text: string) => text.replaceAll("\r\n", "\n").trim();
+  return plain(a.title) === plain(b.title) && plain(a.body) === plain(b.body);
+}

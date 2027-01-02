@@ -1,14 +1,14 @@
 import { Icon, ScrollView } from "@getpaseo/plugin/client/react-native";
-import { useRef } from "react";
+import { type ReactNode, useContext, useRef } from "react";
 import { Pressable, Text, View } from "react-native";
 import type { Card } from "../shared/board";
-import { type FilterId, type Filters, NONE, type Sort, SORTS } from "../shared/filters";
-import { IconButton, PriorityTag, TextAction, type Theme, TypeTag } from "./controls";
+import { type FilterId, type Filters, NONE } from "../shared/filters";
+import { PriorityTag, TextAction, type Theme, Touch, TOUCH_SIZE, TypeTag } from "./controls";
 import type { MenuOption } from "./menu";
 import { RepoIcon } from "./repo-icon";
 import type { BoardRepo } from "./use-boards";
 
-const TITLES: Record<FilterId, string> = { repos: "Repo", types: "Type", priorities: "Priority", labels: "Label" };
+const TITLES: Record<FilterId, string> = { repos: "Project", types: "Type", priorities: "Priority", labels: "Label" };
 export const FILTER_IDS = Object.keys(TITLES) as FilterId[];
 
 const shortRepo = (nameWithOwner: string) => nameWithOwner.split("/")[1] ?? nameWithOwner;
@@ -43,71 +43,96 @@ export function filterOptions(repos: readonly BoardRepo[], cards: readonly Card[
   };
 }
 
-export function FilterBar({
+// What the Filter menu starts with: each filter, and what is picked in it.
+export const filterMenu = (filters: Filters, options: Record<FilterId, MenuOption[]>): MenuOption[] =>
+  FILTER_IDS.map((id) => ({
+    value: id,
+    label: TITLES[id],
+    detail: filters[id].map((value) => nameOf(options[id], value)).join(", ") || undefined,
+    more: true,
+  }));
+
+const nameOf = (options: readonly MenuOption[], value: string) => options.find((option) => option.value === value)?.label ?? value;
+
+// Opens a menu, from the top of the board. On a phone only the icon fits.
+export function ToolButton({ theme, compact, icon, label, count = 0, onOpen }: { theme: Theme; compact: boolean; icon: string; label: string; count?: number; onOpen(button: View | null): void }) {
+  const ref = useRef<View>(null);
+  const on = count > 0;
+  return (
+    <Pressable
+      ref={ref}
+      accessibilityRole="button"
+      accessibilityLabel={on ? `${label}: ${count}` : label}
+      onPress={() => onOpen(ref.current)}
+      style={({ pressed }) => ({
+        flexDirection: "row",
+        alignItems: "center",
+        justifyContent: "center",
+        gap: 6,
+        ...(compact ? { minWidth: TOUCH_SIZE, minHeight: TOUCH_SIZE } : {}),
+        paddingHorizontal: compact ? 8 : 12,
+        paddingVertical: 8,
+        borderRadius: 8,
+        backgroundColor: theme.colors.surface2,
+        opacity: pressed ? 0.8 : 1,
+      })}
+    >
+      <Icon name={icon} size={compact ? 18 : 14} color={on ? theme.colors.accent : theme.colors.foreground} />
+      {compact ? null : <Text style={{ color: theme.colors.foreground, fontSize: 13, fontWeight: "500" }}>{label}</Text>}
+      {on ? <Text style={{ color: theme.colors.accent, fontSize: 12, fontWeight: "600", fontVariant: ["tabular-nums"] }}>{count}</Text> : null}
+    </Pressable>
+  );
+}
+
+// The filters that are on, each with a cross to take it off. Nothing without filters.
+export function ActiveFilters({
   theme,
   compact,
   filters,
-  sort,
   options,
-  onOpen,
-  onReverse,
+  onRemove,
   onReset,
 }: {
   theme: Theme;
   compact: boolean;
   filters: Filters;
-  sort: Sort;
   options: Record<FilterId, MenuOption[]>;
-  onOpen(id: string, button: View | null): void;
-  onReverse(): void;
+  onRemove(id: FilterId, value: string): void;
   onReset(): void;
 }) {
-  const filtering = FILTER_IDS.some((id) => filters[id].length > 0);
-  const items = (
-    <>
-      {FILTER_IDS.map((id) => {
-        const picked = filters[id];
-        const only = picked.length === 1 ? options[id].find((o) => o.value === picked[0])?.label ?? picked[0] : null;
-        return (
-          <MenuButton
-            key={id}
-            theme={theme}
-            label={only ?? (picked.length > 0 ? `${TITLES[id]} (${picked.length})` : TITLES[id])}
-            accessibilityLabel={`Filter by ${TITLES[id].toLowerCase()}`}
-            active={picked.length > 0}
-            onOpen={(button) => onOpen(id, button)}
-          />
-        );
-      })}
-      {filtering ? <TextAction theme={theme} label="Clear filters" accessibilityLabel="Clear all filters" onPress={onReset} /> : null}
-      {compact ? null : <View style={{ flex: 1 }} />}
-      <MenuButton
-        theme={theme}
-        label={`Sort: ${SORTS.find((s) => s.id === sort.by)!.label}`}
-        accessibilityLabel="Sort issues"
-        onOpen={(button) => onOpen("sort", button)}
-      />
-      <IconButton
-        theme={theme}
-        icon={sort.reverse ? "ArrowUpNarrowWide" : "ArrowDownWideNarrow"}
-        accessibilityLabel="Reverse the order"
-        onPress={onReverse}
-      />
-    </>
-  );
-  return compact ? (
+  const on = FILTER_IDS.flatMap((id) => filters[id].map((value) => ({ id, value, name: nameOf(options[id], value) })));
+  if (on.length === 0) return null;
+  return (
     <ScrollView
       horizontal
       showsHorizontalScrollIndicator={false}
       style={{ flexGrow: 0, flexShrink: 0 }}
-      contentContainerStyle={{ alignItems: "center", gap: 6, paddingHorizontal: 16, paddingBottom: 10 }}
+      contentContainerStyle={{ alignItems: "center", gap: 6, paddingHorizontal: compact ? 16 : 24, paddingBottom: 10 }}
     >
-      {items}
+      {on.map(({ id, value, name }) => (
+        <Pressable
+          key={`${id} ${value}`}
+          accessibilityRole="button"
+          accessibilityLabel={`Remove the filter ${TITLES[id].toLowerCase()} ${name}`}
+          onPress={() => onRemove(id, value)}
+          style={({ pressed }) => ({
+            flexDirection: "row",
+            alignItems: "center",
+            gap: 6,
+            minHeight: compact ? 36 : undefined,
+            paddingHorizontal: 10,
+            paddingVertical: 5,
+            borderRadius: 999,
+            backgroundColor: theme.colors.surface2,
+            opacity: pressed ? 0.8 : 1,
+          })}
+        >
+          <Text style={{ color: theme.colors.foreground, fontSize: 12 }}>{name}</Text>
+          <Icon name="X" size={12} color={theme.colors.foregroundMuted} />
+        </Pressable>
+      ))}
+      {on.length > 1 ? <TextAction theme={theme} label="Clear filters" accessibilityLabel="Clear all filters" onPress={onReset} /> : null}
     </ScrollView>
-  ) : (
-    <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 6, paddingHorizontal: 24, paddingBottom: 12 }}>
-      {items}
-    </View>
   );
 }
 
@@ -120,13 +145,14 @@ export function MenuButton({
   onOpen,
 }: {
   theme: Theme;
-  icon?: string;
+  icon?: string | ReactNode;
   label: string;
   accessibilityLabel: string;
   active?: boolean;
   onOpen(button: View | null): void;
 }) {
   const ref = useRef<View>(null);
+  const touch = useContext(Touch);
   const color = active ? theme.colors.foreground : theme.colors.foregroundMuted;
   return (
     <Pressable
@@ -139,6 +165,7 @@ export function MenuButton({
         alignItems: "center",
         gap: 6,
         maxWidth: 220,
+        minHeight: touch ? 40 : undefined,
         paddingHorizontal: 10,
         paddingVertical: 6,
         borderRadius: 8,
@@ -147,8 +174,8 @@ export function MenuButton({
         backgroundColor: pressed || active ? theme.colors.surface2 : "transparent",
       })}
     >
-      {icon ? <Icon name={icon} size={13} color={color} /> : null}
-      <Text style={{ flexShrink: 1, color, fontSize: 12, fontWeight: "500" }} numberOfLines={1}>
+      {typeof icon === "string" ? <Icon name={icon} size={13} color={color} /> : icon}
+      <Text style={{ flexShrink: 1, color, fontSize: touch ? 13 : 12, fontWeight: "500" }} numberOfLines={1}>
         {label}
       </Text>
       <Icon name="ChevronDown" size={12} color={theme.colors.foregroundMuted} />

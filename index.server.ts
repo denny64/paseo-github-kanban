@@ -1,14 +1,20 @@
 import type { PluginServerContext } from "@getpaseo/plugin/server";
-import { archiveCard, createCard, listBoards, loadBoard, moveCard, updateCard } from "./server/board";
+import { archiveCard, listBoards, loadBoard, moveCard, updateCard } from "./server/board";
+import { listComments } from "./server/comments";
+import { createIssue, listDrafts } from "./server/drafts";
+import { addIssueTools, forgetAgent } from "./server/issue-tools";
 import { listPulls, mergePull } from "./server/pulls";
-import { cancelSchedule, createSchedule, listSchedules, rememberPaseo, runDueSchedules } from "./server/schedules";
+import { cancelSchedule, createSchedule, deleteCard, listSchedules, rememberPaseo, runDueSchedules } from "./server/schedules";
 import {
   archiveCardRpc,
   boardSettings,
   cancelScheduleRpc,
   createCardRpc,
   createScheduleRpc,
+  deleteCardRpc,
   listBoardsRpc,
+  listCommentsRpc,
+  listDraftsRpc,
   listPullsRpc,
   listSchedulesRpc,
   loadBoardRpc,
@@ -24,10 +30,13 @@ export default function contribute(server: PluginServerContext) {
     return loadBoard(input);
   });
   server.handle(listBoardsRpc, listBoards);
-  server.handle(createCardRpc, createCard);
+  server.handle(createCardRpc, createIssue);
+  server.handle(listDraftsRpc, listDrafts);
   server.handle(updateCardRpc, updateCard);
   server.handle(moveCardRpc, moveCard);
   server.handle(archiveCardRpc, archiveCard);
+  server.handle(deleteCardRpc, deleteCard);
+  server.handle(listCommentsRpc, listComments);
   server.handle(listPullsRpc, listPulls);
   server.handle(mergePullRpc, mergePull);
   server.handle(createScheduleRpc, createSchedule);
@@ -36,6 +45,8 @@ export default function contribute(server: PluginServerContext) {
   // Agent activity also hands over a Paseo API, so schedules fire after a
   // daemon restart even if nobody opens the board.
   const unsubscribe = [
+    server.addHook("agent.open.before", addIssueTools),
+    server.addHook("agent.archive.after", async ({ agent }) => forgetAgent(agent.id)),
     server.on("agent.created", (_event, context) => rememberPaseo(context)),
     server.on("agent.turn_ended", (_event, context) => rememberPaseo(context)),
   ];

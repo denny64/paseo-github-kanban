@@ -1,7 +1,7 @@
 import type { PaseoProject } from "./paseo-types";
 import { useRpc } from "@getpaseo/plugin/client";
 import { useMutation, useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useMemo } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
   archiveCardRpc,
   cancelScheduleRpc,
@@ -9,8 +9,11 @@ import {
   type CardPatch,
   type ColumnId,
   createScheduleRpc,
+  deleteCardRpc,
+  type DraftStatus,
   type Fields,
   listBoardsRpc,
+  listDraftsRpc,
   listSchedulesRpc,
   loadBoardRpc,
   moveCardRpc,
@@ -49,7 +52,7 @@ export function cardRef(card: BoardCard): string {
 
 // One query per project, shared with the single-project view's cache.
 // Waits while `boardId` is undefined: the GitHub project to use isn't known yet.
-export function useBoards(projects: readonly PaseoProject[], boardId: string | null | undefined, refetchInterval: number) {
+export function useBoards(projects: readonly PaseoProject[], boardId: string | null | undefined, { refetchInterval, refetchOnWindowFocus }: { refetchInterval: number | false; refetchOnWindowFocus: boolean }) {
   const loadBoard = useRpc(loadBoardRpc);
   const queries = useQueries({
     queries: projects.map((project) => ({
@@ -57,6 +60,9 @@ export function useBoards(projects: readonly PaseoProject[], boardId: string | n
       queryFn: () => loadBoard({ cwd: project.projectRootPath, boardId: boardId ?? null }),
       enabled: boardId !== undefined,
       refetchInterval,
+      // Also when you come back to the board, if what it shows isn't brand new.
+      refetchOnMount: true,
+      refetchOnWindowFocus,
       staleTime: 30_000,
     })),
   });
@@ -171,6 +177,60 @@ export function useArchiveCard(boardId: string | null, onError: (error: unknown)
       onError(error);
     },
   });
+}
+
+// Stays on the board until GitHub has deleted it, as there is no way back.
+export function useDeleteCard(boardId: string | null, onError: (error: unknown) => void) {
+  const queryClient = useQueryClient();
+  const deleteCard = useRpc(deleteCardRpc);
+  return useMutation({
+    mutationFn: (card: BoardCard) => deleteCard({ repo: card.repo.nameWithOwner, number: card.number }),
+    onSuccess: async (_result, card) => {
+      const key = boardKey(card.project, boardId);
+      // A refresh already under way still has it.
+      await queryClient.cancelQueries({ queryKey: key });
+      queryClient.setQueryData<Board>(key, (board) => board && { ...board, cards: board.cards.filter((c) => c.number !== card.number) });
+      void queryClient.invalidateQueries({ queryKey: ["schedules"] });
+    },
+    onError,
+  });
+}
+
+// New issues an agent is writing up, by card key. Loads the board again when one is
+// done, and keeps it in the list until then, so your note doesn't flash by.
+export function useDrafts(boards: { repos: BoardRepo[] }) {
+  const listDrafts = useRpc(listDraftsRpc);
+  const queryClient = useQueryClient();
+  const query = useQuery({
+    queryKey: DRAFTS,
+    queryFn: () => listDrafts({}),
+    refetchInterval: (query) => (query.state.data?.drafts.some((d) => !d.error) ? 2_000 : false),
+  });
+  const current = useMemo(() => new Map((query.data?.drafts ?? []).map((d) => [keyOf(d), d])), [query.data]);
+  const [shown, setShown] = useState(current);
+  useEffect(() => {
+    const done = [...shown.values()].filter((d) => !d.error && !current.has(keyOf(d)));
+    setShown(new Map([...current, ...done.map((d) => [keyOf(d), d] as const)]));
+    for (const draft of done) {
+      const project = boards.repos.find(({ repo }) => repo.nameWithOwner === draft.repo)?.project;
+      void queryClient
+        .invalidateQueries({ queryKey: ["board", project?.projectRootPath] })
+        .finally(() => setShown((all) => new Map([...all].filter(([, d]) => d !== draft))));
+    }
+  }, [current]);
+  return shown;
+}
+
+const DRAFTS = ["drafts"];
+const keyOf = (draft: DraftStatus) => `${draft.repo}#${draft.number}`;
+
+// Marks an issue you just created as being written up, before the next time the list is loaded.
+export function useAddDraft() {
+  const queryClient = useQueryClient();
+  return (card: BoardCard) =>
+    queryClient.setQueryData<{ drafts: DraftStatus[] }>(DRAFTS, (data) => ({
+      drafts: [...(data?.drafts ?? []), { repo: card.repo.nameWithOwner, number: card.number, error: null }],
+    }));
 }
 
 // Pending and failed scheduled starts, by card key.

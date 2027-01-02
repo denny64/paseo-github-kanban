@@ -1,12 +1,17 @@
 import type { PluginSurfaceProps } from "@getpaseo/plugin/client";
-import { type ReactNode, useMemo } from "react";
+import { createContext, type ReactNode, useContext, useEffect, useMemo, useRef } from "react";
 import { Icon } from "@getpaseo/plugin/client/react-native";
-import { Pressable, Text, View } from "react-native";
-import type { Card, ColumnId, Schedule } from "../shared/board";
+import { Animated, Pressable, Text, View } from "react-native";
+import type { Card, ColumnId, DraftStatus, Schedule } from "../shared/board";
 import { taskProgress } from "../shared/tasks";
+import { isWeb } from "./web";
 import { runAtLabel } from "../shared/time";
 
 export type Theme = PluginSurfaceProps["theme"];
+
+// On a phone, where a finger needs about 44 px.
+export const Touch = createContext(false);
+export const TOUCH_SIZE = 44;
 
 // Barely-there fill for column lanes and empty lists. Grey with a low alpha
 // shows up the same on light and dark themes.
@@ -24,6 +29,43 @@ const GITHUB_COLORS: Record<string, string> = {
   PURPLE: "#8b5cf6",
 };
 const githubColor = (name: string) => GITHUB_COLORS[name] ?? GITHUB_COLORS.GRAY;
+
+// A dashed edge. CSS has no say in how long dashes are, so on the web it's a
+// drawing; the phone apps use the plain border.
+export function dashed(color: string, { radius = 10, opacity = 1 } = {}): object {
+  if (!isWeb) return { borderRadius: radius, borderWidth: 1, borderStyle: "dashed", borderColor: color };
+  // Half of the stroke falls outside, which leaves 1 px.
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="100%" height="100%"><rect width="100%" height="100%" rx="${radius}" fill="none" stroke="${color}" stroke-opacity="${opacity}" stroke-width="2" stroke-dasharray="6 5"/></svg>`;
+  return { borderRadius: radius, backgroundImage: `url("data:image/svg+xml,${encodeURIComponent(svg)}")` };
+}
+
+// The way to a new issue, below the ones there are.
+export function NewIssueTile({ theme, slim, onPress }: { theme: Theme; slim?: boolean; onPress(): void }) {
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel="Create new issue"
+      onPress={onPress}
+      style={({ pressed }) => ({
+        minHeight: slim ? 44 : 64,
+        flexShrink: 0,
+        alignItems: "center",
+        justifyContent: "center",
+        ...dashed(theme.colors.foregroundMuted, { opacity: 0.35 }),
+        backgroundColor: pressed ? theme.colors.surface2 : "transparent",
+      })}
+    >
+      <Text style={{ color: theme.colors.foregroundMuted, fontSize: 13 }} selectable={false}>
+        Create new issue
+      </Text>
+    </Pressable>
+  );
+}
+
+// GitHub's own green, whatever the theme's accent is.
+export const GREEN = "#1f883d";
+// GitHub's colour for what can't be undone, with white text on it.
+export const RED = "#cf222e";
 
 export function Button({
   theme,
@@ -45,6 +87,7 @@ export function Button({
   accessibilityLabel?: string;
   onPress(): void;
 }) {
+  const touch = useContext(Touch);
   const color = fill ? "#ffffff" : primary ? theme.colors.accentForeground : theme.colors.foreground;
   return (
     <Pressable
@@ -56,7 +99,9 @@ export function Button({
       style={({ pressed }) => ({
         flexDirection: "row",
         alignItems: "center",
+        justifyContent: "center",
         gap: 6,
+        ...(touch ? { minWidth: TOUCH_SIZE, minHeight: TOUCH_SIZE } : {}),
         paddingHorizontal: label ? 12 : 8,
         paddingVertical: 8,
         borderRadius: 8,
@@ -64,7 +109,7 @@ export function Button({
         opacity: disabled ? 0.5 : pressed ? 0.8 : 1,
       })}
     >
-      {icon ? <Icon name={icon} size={14} color={color} /> : null}
+      {icon ? <Icon name={icon} size={touch && !label ? 18 : 14} color={color} /> : null}
       {label ? <Text style={{ color, fontSize: 13, fontWeight: "500" }}>{label}</Text> : null}
     </Pressable>
   );
@@ -153,8 +198,9 @@ const TYPE_TILES: Record<string, { svg: string }> = {
 const typeColor = (type: { name: string; color: string }) => TYPE_COLORS[type.name.toLowerCase()] ?? githubColor(type.color);
 
 // Priority and type are only icons, so rows and cards add this to their own label.
+const PULL_LABELS = { open: "pull request open", merged: "pull request merged", blocked: "pull request can't be merged", draft: "draft pull request" };
 export const fieldsLabel = (card: Card) =>
-  [card.priority && `${card.priority.name} priority`, card.type?.name].filter(Boolean).map((part) => `, ${part}`).join("");
+  [card.priority && `${card.priority.name} priority`, card.type?.name, card.pull && PULL_LABELS[card.pull.state]].filter(Boolean).map((part) => `, ${part}`).join("");
 
 export function PriorityTag({ priority }: { priority: { name: string; color: string } }) {
   return (
@@ -175,13 +221,15 @@ export function TypeTag({ type, size = 16 }: { type: { name: string; color: stri
 }
 
 // How far along the issue's task list is ("2/5"). Nothing without a task list.
-export function TaskProgress({ theme, body }: { theme: Theme; body: string }) {
+// In review everything should be ticked, so what is still open stands out there.
+export function TaskProgress({ theme, body, column }: { theme: Theme; body: string; column: ColumnId }) {
   const { done, total } = useMemo(() => taskProgress(body), [body]);
   if (total === 0) return null;
+  const color = column === "in-review" && done < total ? GITHUB_COLORS.ORANGE : theme.colors.foregroundMuted;
   return (
     <View accessibilityLabel={`${done} of ${total} tasks done`} style={{ flexDirection: "row", alignItems: "center", gap: 4 }}>
-      <Icon name="ListChecks" size={13} color={theme.colors.foregroundMuted} />
-      <Text style={{ color: theme.colors.foregroundMuted, fontSize: 12, fontVariant: ["tabular-nums"] }} selectable={false}>
+      <Icon name="ListChecks" size={13} color={color} />
+      <Text style={{ color, fontSize: 12, fontVariant: ["tabular-nums"] }} selectable={false}>
         {done}/{total}
       </Text>
     </View>
@@ -199,6 +247,31 @@ export function ScheduleBadge({ theme, schedule, long }: { theme: Theme; schedul
       <Icon name={schedule.error ? "TriangleAlert" : "Clock"} size={12} color={color} />
       <Text style={{ flexShrink: 1, color, fontSize: 12 }} numberOfLines={long ? 3 : 1}>
         {text}
+      </Text>
+    </View>
+  );
+}
+
+// A new issue an agent is still writing up, or why that failed.
+// A pulsing bar where text is on its way.
+export function Skeleton({ theme, width, height }: { theme: Theme; width: `${number}%` | number; height: number }) {
+  const opacity = useRef(new Animated.Value(1)).current;
+  useEffect(() => {
+    const step = (toValue: number) => Animated.timing(opacity, { toValue, duration: 750, useNativeDriver: !isWeb });
+    const pulse = Animated.loop(Animated.sequence([step(0.4), step(1)]));
+    pulse.start();
+    return () => pulse.stop();
+  }, []);
+  return <Animated.View style={{ width, height, borderRadius: 6, backgroundColor: theme.colors.surface2, opacity }} />;
+}
+
+export function DraftBadge({ theme, draft, long }: { theme: Theme; draft: DraftStatus; long?: boolean }) {
+  const color = draft.error ? theme.colors.statusDanger : theme.colors.accent;
+  return (
+    <View style={{ flexDirection: "row", alignItems: "center", gap: 4, flexShrink: 1 }}>
+      <Icon name={draft.error ? "TriangleAlert" : "Sparkles"} size={12} color={color} />
+      <Text style={{ flexShrink: 1, color, fontSize: 12 }} numberOfLines={long ? 3 : 1}>
+        {draft.error ? (long ? `Saved as you typed it. Writing it up failed: ${draft.error}` : "Write-up failed") : "Being written up…"}
       </Text>
     </View>
   );
@@ -243,28 +316,43 @@ export function IconButton({
   accessibilityLabel: string;
   onPress(): void;
 }) {
+  // The small ones sit inside a card, which a big button would stretch.
+  const big = useContext(Touch) && size >= 16;
   return (
     <Pressable
       accessibilityRole="button"
       accessibilityLabel={accessibilityLabel}
-      hitSlop={8}
+      hitSlop={big ? 0 : 8}
       onPress={onPress}
       style={({ pressed }) => ({
         flexDirection: "row",
         alignItems: "center",
+        justifyContent: "center",
         gap: 4,
         padding: 4,
+        ...(big ? { minWidth: TOUCH_SIZE, minHeight: TOUCH_SIZE } : {}),
         borderRadius: 6,
         backgroundColor: pressed ? theme.colors.surface2 : "transparent",
       })}
     >
-      <Icon name={icon} size={size} color={theme.colors.foregroundMuted} />
+      <Icon name={icon} size={big ? Math.max(20, size) : size} color={theme.colors.foregroundMuted} />
       {label ? <Text style={{ color: theme.colors.foregroundMuted, fontSize: 12 }}>{label}</Text> : null}
     </Pressable>
   );
 }
 
-// Small text action for column headings ("Clear").
+// The three dots in the Done heading.
+export function DoneMenuButton({ theme, onOpen }: { theme: Theme; onOpen(button: View | null): void }) {
+  const ref = useRef<View>(null);
+  return (
+    // Taller than the heading's text, which would push this column down.
+    <View ref={ref} style={{ marginVertical: -4 }}>
+      <IconButton theme={theme} icon="Ellipsis" size={16} accessibilityLabel="More for Done" onPress={() => onOpen(ref.current)} />
+    </View>
+  );
+}
+
+// Small text action ("Clear filters").
 export function TextAction({ theme, label, accessibilityLabel, onPress }: { theme: Theme; label: string; accessibilityLabel: string; onPress(): void }) {
   return (
     <Pressable

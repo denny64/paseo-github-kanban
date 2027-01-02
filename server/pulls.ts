@@ -12,9 +12,6 @@ type RawPull = {
   isDraft: boolean;
   mergeable: string;
   mergeStateStatus: string;
-  additions: number;
-  deletions: number;
-  changedFiles: number;
   baseRefName: string;
   headRefName: string;
   headRefOid: string;
@@ -31,7 +28,7 @@ export async function listPulls({ repo, number }: RpcInput<typeof listPullsRpc>)
         issue(number: $number) {
           closedByPullRequestsReferences(first: 10, includeClosedPrs: true) {
             nodes {
-              id number title url state isDraft mergeable mergeStateStatus additions deletions changedFiles baseRefName headRefName headRefOid
+              id number title url state isDraft mergeable mergeStateStatus baseRefName headRefName headRefOid
               repository { viewerPermission viewerDefaultMergeMethod }
               commits(last: 1) {
                 nodes {
@@ -71,9 +68,6 @@ export async function listPulls({ repo, number }: RpcInput<typeof listPullsRpc>)
               draft: pull.isDraft,
               mergeable: pull.mergeable,
               mergeState: pull.mergeStateStatus,
-              additions: pull.additions,
-              deletions: pull.deletions,
-              changedFiles: pull.changedFiles,
               base: pull.baseRefName,
               branch: pull.headRefName,
               head: pull.headRefOid,

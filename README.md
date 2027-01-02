@@ -1,8 +1,8 @@
 # GitHub Kanban for Paseo
 
-A kanban board for [Paseo](https://paseo.sh) that stores everything in GitHub issues. Every git project's issues are on one board, and each card is tagged with its repo. It has no database, no extra service and no token to set up.
+A kanban board for [Paseo](https://paseo.sh) that stores everything in GitHub issues. Every git project's issues are on one board, and each card is tagged with its project. It has no database, no extra service and no token to set up.
 
-Each card is an issue. Pick a card, choose an agent, and Paseo starts it in a new worktree with the issue attached.
+Each card is an issue. Talk it through with an agent in the card, then press **Start build**: Paseo starts an agent in a new worktree with the issue attached.
 
 ## Install
 
@@ -21,7 +21,7 @@ This plugin needs:
 
 ## How the board maps to GitHub
 
-Pick a GitHub project (Projects v2) next to **Issues** at the top. The board then shows the issues in that project, and the columns follow its **Status** field:
+Pick a board, which is a GitHub project (Projects v2), next to **Issues** at the top. A project, here, is a git project in Paseo. The board shows the issues in that GitHub project, and the columns follow its **Status** field:
 
 | Column      | GitHub issue |
 | ----------- | ------------ |
@@ -30,58 +30,106 @@ Pick a GitHub project (Projects v2) next to **Issues** at the top. The board the
 | In review   | Open, with an open pull request that closes it, or a status like "In Review" |
 | Done        | Closed as completed |
 
-The list has your own projects, those of your organizations, and those linked to a repo you work on. If you own one open project, the board starts with it. Switching clears the filters. Only issues from repos that are a project in Paseo can be shown; the line below the title says how many open issues of those repos are not on the board. Moving a card sets its Status, and a new issue is added to the project. To drop cards on **In review**, the Status field needs an "In Review" option.
+The list has your own projects, those of your organizations, and those linked to a repo you work on. If you own one open project, the board starts with it. Switching clears the filters. Only issues of your projects in Paseo can be shown; the line below the title, which a phone leaves out, says how many of their open issues are not on the board. Moving a card sets its Status, and a new issue is added to the board. To drop cards on **In review**, the Status field needs an "In Review" option.
 
-Without a project, or when you pick **All issues, by kanban label**, every issue is shown and the labels `kanban:in-progress` and `kanban:in-review` decide the column.
+Without a board, or when you pick **All issues, by kanban label**, every issue is shown and the labels `kanban:in-progress` and `kanban:in-review` decide the column.
 
-Drag a card to another column to move it. On touch screens, long-press it first, and on a phone drop it on the column tabs. You can also use the buttons in the card view. Moving a card changes its status or label, or closes or reopens the issue. You can manage the same board from GitHub, the `gh` CLI, or an agent. Columns keep a minimum width; when they don't fit, the board scrolls sideways, also while you drag.
+Drag a card to another column to move it. On touch screens, long-press it first. You can also change the status in the card view. Moving a card changes its status or label, or closes or reopens the issue. You can manage the same board from GitHub, the `gh` CLI, or an agent. Columns keep a minimum width; when they don't fit, the board scrolls sideways, also while you drag. On a phone you see one column and the edge of the next: swipe to it, or tap its name above. You can drop a card on those names too.
 
-In the card view, **Close issue** closes it as completed and the card moves to Done. **Archive** hides the card. An open issue is closed as "not planned". A done issue stays closed as completed and gets the `kanban:archived` label. Reopen the issue, or remove the label, on GitHub to bring it back.
+In the card view, setting the status to **Done** closes the issue as completed. **Archive**, under the three dots, hides the card. An open issue is closed as "not planned". A done issue stays closed as completed and gets the `kanban:archived` label. Reopen the issue, or remove the label, on GitHub to bring it back.
 
-To clear out Done, use the archive button on a done card or **Clear** in the Done column's heading.
+The chain at the top copies the link to the issue.
 
-**New issue** creates an issue and asks which project it belongs to. Projects that share a GitHub repo appear once. The board refreshes every 5 minutes and when you press refresh.
+**Delete issue** removes the issue and its comments from GitHub for good, after asking you. A scheduled build for it is cancelled; chats, branches and pull requests stay. GitHub only lets admins of a repo do this, so elsewhere the option isn't there.
+
+To clear out Done, point at a done card and use its archive button (on a phone it's always there), or **Archive all** under the three dots in the Done column's heading.
+
+The board refreshes every 5 minutes, when you come back to it and when you press refresh. The button beside that opens the same board on GitHub. On a phone both are under **View**. The number next to **Kanban** in the sidebar is how many issues are in review, whatever the board is filtered on. It refreshes every 5 minutes too, also while the board is closed.
+
+## New issues
+
+**New issue**, or the **Create new issue** tile below the To do cards (not on a phone), opens a chat window. Pick the project, type your idea and press Enter:
+
+1. Your message becomes an issue right away, with its first line as the title, so nothing gets lost. The window turns into the issue's card.
+2. The agent you last started reads the project's code and fills in the title, description, type, priority and labels. Until then the card says **Being written up…**.
+3. Above the message field you see its answer, and what it needs to know. Reply there, or press **Start build**.
+
+You can close the card at any time; the agent carries on. It works like any other chat about an issue, described below, so it can only read files and change this one issue. What you chose yourself stays. If the agent fails, the issue stays as you typed it. If the issue can't be created, your text is back in the window.
+
+No project is selected for you, and the window asks again each time you open it. Type to search the projects; Enter picks the first one. Projects that share a GitHub repo appear once. Under the field you can switch to another project, and add a type, priority or labels. What you leave out, the agent decides.
+
+In the browser and the desktop app you can also add images and text files: with the paperclip, by pasting, or by dropping them anywhere on the window. Text files are added to the description. Images only go to the agent, which describes them, because GitHub has no API to upload them to an issue.
 
 ## Filters and sorting
 
-Cards show their project's icon from Paseo (a coloured letter for a project without one), type, priority, labels and how far their task list is. The bar above the board filters on repo, type, priority and label, and sorts by priority, last update, creation date or repo, in either direction. Paseo remembers your choices. Done is sorted by last update when you sort by priority.
+Cards show their project's icon from Paseo (a coloured letter for a project without one), type, priority, labels and how far their task list is. **Filter** narrows the board down by project, type, priority and label; what is on shows above the board, each with a cross to take it off. **View** sorts by priority, last update, creation date or project, in either direction. Both menus stay open while you choose; press beside them or Escape to close them. Paseo remembers your choices. Done is sorted by last update when you sort by priority.
 
 **Type** is GitHub's issue type. **Priority** is the issue field with that name; its options are ranked in the order they have on GitHub.
 
+A card in review with tasks that aren't ticked off shows its count in orange.
+
+**Fields**, under **View**, chooses what cards and rows show: project, number, type, priority, task progress, labels, assignees and, in the list, the last update. Paseo remembers it.
+
 ## Card view
 
-Click a card to open it. The description is shown as Markdown, and task-list items can be ticked. The column, type, priority and labels are next to it, where you can change them, along with the GitHub project, assignees and dates. If someone changed a task on GitHub in the meantime, the plugin asks you to refresh instead of overwriting it.
+Click a card to open it. It has the tabs **Details**, **Chat** and, once something is being built, **Build**. The description is shown as Markdown, and task-list items can be ticked. The status, priority, type and labels are next to it, where you can change them, along with the project, board, assignees and dates. On a narrow screen they are a row of buttons below the title, which scrolls sideways. If someone changed a task on GitHub in the meantime, the plugin asks you to refresh instead of overwriting it.
 
-The pencil at the top edits the title and description. Next to it you can copy the issue's GitHub link or open it.
+The three dots at the top have **Edit** for the title and description, **Open on GitHub**, **Copy link**, **Archive** and **Delete issue**. With a mouse, a right click on an issue on the board or in the list gives the same menu.
 
-When a pull request will close the issue, the card view shows it with its checks. **Merge pull request** merges it, after a confirmation and with the merge method you last used in that repo. The button is off while GitHub wouldn't allow the merge, with the reason next to it. **View changes** opens the diff on GitHub.
+On a phone a card is a screen of its own: Paseo's back button goes to the board. An edit you didn't save is still there when you return. Swipe between the tabs, or tap them. The title scrolls along with the description and then shows in the bar at the top.
+
+When a pull request will close the issue, a purple **Merge** button takes the place of the build button. It asks first, and uses the merge method you last used in that repo. While GitHub wouldn't allow the merge the button is off, with the reason below it. Once merged it is gray and says **Merged**. The checks are one line ("3/4 passed"); press it to see each job. The arrow beside the button has **See diff**, which opens the changes on GitHub. With a build to go on with, it has **Continue build** too. For a draft the button is gray and says **Draft**. **PR** among the fields opens the pull request on GitHub, and **Start another build** is under the three dots.
+
+On the board and in the list an icon shows the pull request: green when it's open, purple when it's merged, red when it can't be merged and gray for a draft. It is red for conflicts, a branch that is behind, or a required check or review that is missing. Hide it with **Pull request** under **View → Fields**.
+
+Escape closes the card, or the menu in front of it, and leaves a working agent alone. You can change the key in Paseo under **Settings → Shortcuts**. A message you didn't send is still there when you open the card again.
+
+## Comments
+
+If an issue has comments on GitHub, they are below the description, refreshed every minute while the card is open. You write one on GitHub itself.
+
+Agents get the comments too: when a chat or a build starts, and each time a chat reads the issue. Where a comment and the description differ, a builder follows the latest comment. A comment written during a build doesn't reach it. In a public repo anyone can comment, so agents only get comments from people with access to it; the card shows the others with a note.
 
 ## List view
 
-The toggle in the header switches between the board and a **list view**. Priority and type are icons in both, with the type icons styled after Jira: a blue tick box for a task, a green bookmark for a feature and a red bug. Low priority is a blue arrow, as in Jira. The filters use the same icons. The list shows every card on one page, grouped by column, with its repo, labels, assignee and last update. Paseo remembers which view you chose.
+**View** switches between the board and a **list view**. Priority and type are icons in both, with the type icons styled after Jira: a blue tick box for a task, a green bookmark for a feature and a red bug. Low priority is a blue arrow, as in Jira. The filters use the same icons. The list shows every card on one page, grouped by column, with its project, labels, assignee and last update. Paseo remembers which view you chose.
 
-## Starting an agent
+## Chatting about an issue
 
-To see the board first when you open Paseo, switch on **Open Kanban when Paseo starts** in the plugin's settings.
+To see the board first when you open Paseo, switch on **Open Kanban when Paseo starts** in the plugin's settings. A phone app does it when it starts, not when you return to it.
 
-Open a card: the field at the bottom starts an agent on it. If there is already a chat about the issue, you see that first, with **Go to chat** and **Start a new chat**. The plugin recognises chats it started, and chats on the branch of a pull request that closes the issue. The ▶ button on a card or list row opens the card with that field ready to type in. Your own message is optional, because a standard text goes along with it; **Standard text** shows it and lets you edit it. Pick an agent under the field and press **Start agent**. The plugin:
+Type in the field below the issue. The agent starts with your first message, not before. It reads the issue and the code, and saves what you decide in the issue's title or description by itself. That matters, because the agent that builds only sees the issue, not the chat. The card stays where it is.
+
+You stay on the issue while the agent works. The line above the field says what it's doing and then how its answer starts; **Show chat** opens the whole conversation in the **Chat** tab. A message you send while the agent is busy waits its turn.
+
+In the Chat tab you can start another chat with **+**, switch between them, or open one in Paseo itself. These chats stay in Paseo; they are not comments on GitHub.
+
+An archived chat stays in the card, marked **Archived**, and you can still read it. Your next message starts a new one. An archived build also still counts as a build. Press **Continue** below it to go on, with or without a message. The same agent goes on if its worktree is still there. Otherwise a new one starts on the branch of the pull request, and is told what the last one said.
+
+The agent runs in the project's own checkout, without a worktree, and can't change files: everything except reading files and updating this one issue is refused. If the issue changed since the agent last read it, its update is refused too and it has to read the issue again, so your own edits stay. Changing the issue needs an agent that accepts tools from Paseo plugins.
+
+## Building an issue
+
+Press **Start build**, the green button next to the issue (beside the tabs on a narrow screen). The plugin:
 
 1. Creates a workspace on a new worktree branched from the project.
-2. Starts the agent there with the issue attached.
-3. Moves the card to **In progress**.
+2. Starts the agent there with the latest version of the issue and its comments attached.
+3. Moves the card to **In progress** and opens the **Build** tab with the agent's chat.
 
-Switch from **Build** to **Discuss** to talk the issue through first. The agent reads the issue and the code, says what it thinks and waits for your go-ahead. The conversation goes on in Paseo's own chat, and the card stays where it is.
+It uses the agent you started last. The arrow beside the button has the options: the agent, its thinking level, the time, something to add, and the **Standard text** that goes along. Once there is a build, the button goes to it, and the options let you start another. On a narrow screen the **Build** tab takes its place, and **Start another build** is under the three dots. The tab also shows chats on the branch of a pull request that closes the issue.
 
-In Build, the first message tells the agent to open a pull request that includes `Closes #N`. The card then moves on its own:
+The first message tells the agent to tick off the issue's tasks as it finishes them, and to say in the pull request what is still open. It has a tool for that which changes nothing else in the issue, if it accepts tools from Paseo plugins; otherwise it uses `gh`.
+
+That message also tells it to open a pull request that includes `Closes #N`. The card then moves on its own:
 
 - When the pull request opens, the card moves to **In review**, because GitHub links the pull request to the issue.
 - When the pull request merges, GitHub closes the issue and the card moves to **Done**.
 
 ## Scheduling an agent
 
-To start an agent later, for example overnight, choose a time instead of **Now** under the field, then press **Schedule**. The choices are in 1 or 3 hours, or the next 11 pm, 2 am or 9 am. The card shows a clock with the start time.
+To start an agent later, for example overnight, open the options beside **Start build**, choose a time instead of **Now** and press **Schedule build**. The choices are in 1 or 3 hours, or the next 11 pm, 2 am or 9 am. The card shows a clock with the start time.
 
-The Paseo daemon starts the agent at that time, even if the app is closed, using the agent, thinking level and first message you chose. Then it moves the card to **In progress**. Images aren't kept for scheduled starts.
+The Paseo daemon starts the agent at that time, even if the app is closed, using the agent, thinking level and first message you chose, and the issue as it is by then. Then it moves the card to **In progress**.
 
 Open the card to reschedule or cancel. Starting the agent by hand also cancels the schedule. If a scheduled start fails, the card shows why until you dismiss it.
 
@@ -91,7 +139,7 @@ After the daemon restarts, a due start waits until the board loads or any agent 
 
 - The board shows up to 500 open issues and the 30 most recently closed ones.
 - Dragging moves a card between columns but not within one, because GitHub issues have no manual order.
-- Priority and type only show for repos that have them on GitHub.
+- Priority and type only show for projects that have them on GitHub.
 - While a card has an open pull request, it stays in **In review**. Dragging it to another column won't stick until the pull request is merged or closed.
 
 ## Development

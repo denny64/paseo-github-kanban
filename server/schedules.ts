@@ -4,9 +4,10 @@ import { randomUUID } from "node:crypto";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
-import type { cancelScheduleRpc, createScheduleRpc, listSchedulesRpc, Schedule } from "../shared/board";
+import type { cancelScheduleRpc, createScheduleRpc, deleteCardRpc, listSchedulesRpc, Schedule } from "../shared/board";
 import { type AgentConfig, startAgent } from "../shared/start-agent";
-import { moveCard } from "./board";
+import { deleteIssue, moveCard, readCard } from "./board";
+import { readCommentsForAgent } from "./comments";
 
 type PaseoApi = PluginHandlerContext["paseo"];
 type Stored = Schedule & Omit<RpcInput<typeof createScheduleRpc>, "repo" | "runAt">;
@@ -66,6 +67,13 @@ export function cancelSchedule({ id }: RpcInput<typeof cancelScheduleRpc>): Prom
   return locked(async (list) => ({ list: list.filter((s) => s.id !== id), result: {} }));
 }
 
+export async function deleteCard({ repo, number }: RpcInput<typeof deleteCardRpc>): Promise<RpcOutput<typeof deleteCardRpc>> {
+  await deleteIssue(repo, number);
+  // A build would otherwise still start, from the copy of the issue it was scheduled with.
+  await locked(async (list) => ({ list: list.filter((s) => !(s.repo === repo && s.number === number)), result: null }));
+  return {};
+}
+
 let running = false;
 export async function runDueSchedules() {
   if (running || !paseo) return;
@@ -79,7 +87,10 @@ export async function runDueSchedules() {
       });
       if (!due) return;
       try {
-        await startAgent(paseo, { ...due, config: due.config as AgentConfig });
+        // The issue may have been worked out further since you scheduled this.
+        const card = await readCard(due.repo, due.number, due.boardId ?? null).catch(() => due.card);
+        const comments = await readCommentsForAgent(due.repo, due.number);
+        await startAgent(paseo, { ...due, card, comments, goal: "build", config: due.config as AgentConfig });
         await moveCard({ repo: due.repo, number: due.number, column: "in-progress", boardId: due.boardId ?? null }).catch(() => {});
       } catch (error) {
         const failed = { ...due, error: error instanceof Error ? error.message : String(error) };
