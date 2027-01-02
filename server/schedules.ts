@@ -1,42 +1,16 @@
-import type { PaseoApi } from "@getpaseo/client";
 import type { RpcInput, RpcOutput } from "@getpaseo/plugin";
 import { randomUUID } from "node:crypto";
-import { mkdir, readFile, writeFile } from "node:fs/promises";
-import { homedir } from "node:os";
-import { dirname, join } from "node:path";
-import type { cancelScheduleRpc, createScheduleRpc, listSchedulesRpc, Schedule } from "../shared/board";
+import type { cancelScheduleRpc, createScheduleRpc, deleteCardRpc, listSchedulesRpc, Schedule } from "../shared/board";
 import { type AgentConfig, startAgent } from "../shared/start-agent";
-import { moveCard } from "./board";
+import { deleteIssue, moveCard, readCard } from "./board";
+import { readCommentsForAgent } from "./comments";
+import { lastPaseo, type PaseoApi, rememberPaseo } from "./paseo";
+import { dropIssue } from "./queue";
+import { listFile } from "./store";
 
 type Stored = Schedule & Omit<RpcInput<typeof createScheduleRpc>, "repo" | "runAt">;
 
-// ponytail: one JSON file in the daemon's home; plugin settings are read-only
-// on the daemon, and the daemon has to mark runs done.
-const FILE = join(process.env.PASEO_HOME ?? join(homedir(), ".paseo"), "plugin-data", "paseo-github-kanban", "schedules.json");
-
-// Plugins only get the Paseo API inside RPCs and hooks, so keep the latest one
-// for the timer. After a daemon restart, due runs wait until the board loads or
-// an agent event arrives, then start late.
-let paseo: Pick<PaseoApi, "workspaces"> | null = null;
-export function rememberPaseo(context: { paseo: PaseoApi }) {
-  paseo = context.paseo;
-}
-
-// Serialise file access so the timer and RPCs never write over each other.
-let queue: Promise<unknown> = Promise.resolve();
-function locked<T>(task: (list: Stored[]) => Promise<{ list?: Stored[]; result: T }>): Promise<T> {
-  const run = queue.then(async () => {
-    const list: Stored[] = await readFile(FILE, "utf8").then(JSON.parse, () => []);
-    const { list: next, result } = await task(list);
-    if (next) {
-      await mkdir(dirname(FILE), { recursive: true });
-      await writeFile(FILE, JSON.stringify(next, null, 2));
-    }
-    return result;
-  });
-  queue = run.catch(() => {});
-  return run;
-}
+const locked = listFile<Stored>("schedules.json");
 
 const summary = ({ id, repo, number, runAt, error }: Stored): Schedule => ({ id, repo, number, runAt, error });
 
@@ -65,8 +39,17 @@ export function cancelSchedule({ id }: RpcInput<typeof cancelScheduleRpc>): Prom
   return locked(async (list) => ({ list: list.filter((s) => s.id !== id), result: {} }));
 }
 
+export async function deleteCard({ repo, number }: RpcInput<typeof deleteCardRpc>): Promise<RpcOutput<typeof deleteCardRpc>> {
+  await deleteIssue(repo, number);
+  // A build would otherwise still start, from the copy of the issue it was scheduled with.
+  await locked(async (list) => ({ list: list.filter((s) => !(s.repo === repo && s.number === number)), result: null }));
+  await dropIssue({ repo, number });
+  return {};
+}
+
 let running = false;
 export async function runDueSchedules() {
+  const paseo = lastPaseo();
   if (running || !paseo) return;
   running = true;
   try {
@@ -78,8 +61,12 @@ export async function runDueSchedules() {
       });
       if (!due) return;
       try {
-        await startAgent(paseo, { ...due, config: due.config as AgentConfig });
-        await moveCard({ repo: due.repo, number: due.number, column: "in-progress" }).catch(() => {});
+        // The issue may have been worked out further since you scheduled this.
+        const card = await readCard(due.repo, due.number, due.boardId ?? null).catch(() => due.card);
+        const comments = await readCommentsForAgent(due.repo, due.number);
+        await startAgent(paseo, { ...due, card, comments, goal: "build", config: due.config as AgentConfig });
+        // It may be in another column for work in progress already.
+        if (card.column !== "in-progress") await moveCard({ repo: due.repo, number: due.number, column: "in-progress", boardId: due.boardId ?? null }).catch(() => {});
       } catch (error) {
         const failed = { ...due, error: error instanceof Error ? error.message : String(error) };
         await locked(async (list) => ({ list: [...list, failed], result: null }));
