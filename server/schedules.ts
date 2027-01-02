@@ -1,44 +1,15 @@
 import type { RpcInput, RpcOutput } from "@getpaseo/plugin";
-import type { PluginHandlerContext } from "@getpaseo/plugin/server";
 import { randomUUID } from "node:crypto";
-import { mkdir, readFile, writeFile } from "node:fs/promises";
-import { homedir } from "node:os";
-import { dirname, join } from "node:path";
 import type { cancelScheduleRpc, createScheduleRpc, deleteCardRpc, listSchedulesRpc, Schedule } from "../shared/board";
 import { type AgentConfig, startAgent } from "../shared/start-agent";
 import { deleteIssue, moveCard, readCard } from "./board";
 import { readCommentsForAgent } from "./comments";
+import { lastPaseo, type PaseoApi, rememberPaseo } from "./paseo";
+import { listFile } from "./store";
 
-type PaseoApi = PluginHandlerContext["paseo"];
 type Stored = Schedule & Omit<RpcInput<typeof createScheduleRpc>, "repo" | "runAt">;
 
-// ponytail: one JSON file in the daemon's home; plugin settings are read-only
-// on the daemon, and the daemon has to mark runs done.
-const FILE = join(process.env.PASEO_HOME ?? join(homedir(), ".paseo"), "plugin-data", "paseo-github-kanban", "schedules.json");
-
-// Plugins only get the Paseo API inside RPCs and hooks, so keep the latest one
-// for the timer. After a daemon restart, due runs wait until the board loads or
-// an agent event arrives, then start late.
-let paseo: Pick<PaseoApi, "workspaces"> | null = null;
-export function rememberPaseo(context: { paseo: PaseoApi }) {
-  paseo = context.paseo;
-}
-
-// Serialise file access so the timer and RPCs never write over each other.
-let queue: Promise<unknown> = Promise.resolve();
-function locked<T>(task: (list: Stored[]) => Promise<{ list?: Stored[]; result: T }>): Promise<T> {
-  const run = queue.then(async () => {
-    const list: Stored[] = await readFile(FILE, "utf8").then(JSON.parse, () => []);
-    const { list: next, result } = await task(list);
-    if (next) {
-      await mkdir(dirname(FILE), { recursive: true });
-      await writeFile(FILE, JSON.stringify(next, null, 2));
-    }
-    return result;
-  });
-  queue = run.catch(() => {});
-  return run;
-}
+const locked = listFile<Stored>("schedules.json");
 
 const summary = ({ id, repo, number, runAt, error }: Stored): Schedule => ({ id, repo, number, runAt, error });
 
@@ -76,6 +47,7 @@ export async function deleteCard({ repo, number }: RpcInput<typeof deleteCardRpc
 
 let running = false;
 export async function runDueSchedules() {
+  const paseo = lastPaseo();
   if (running || !paseo) return;
   running = true;
   try {

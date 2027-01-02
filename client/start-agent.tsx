@@ -5,7 +5,7 @@ import { useMutation, useQuery } from "@tanstack/react-query";
 import { type ReactNode, type RefObject, useEffect, useRef, useState } from "react";
 import { Pressable, Text, View } from "react-native";
 import { boardSettings, type Card, listCommentsRpc, updateCardRpc } from "../shared/board";
-import { CHECK_TOOL, discussInstructions } from "../shared/chats";
+import { buildPrompt, discussInstructions, DONE_RULES, ISSUE_RULES } from "../shared/chats";
 import { commentsForAgent } from "../shared/comments";
 import { type AgentConfig, startAgent } from "../shared/start-agent";
 import { runAtLabel, schedulePresets } from "../shared/time";
@@ -18,20 +18,6 @@ import { type BoardCard, cardRef, useScheduleActions, useSchedules } from "./use
 import { isWeb } from "./web";
 
 const NOW = "now";
-
-export function buildPrompt(card: Card, repo: string): string {
-  return `Work on GitHub issue #${card.number} in ${repo}: ${card.title}
-${ISSUE_RULES}
-
-When you're done:
-${DONE_RULES}
-Commit your work and open a pull request whose description includes "Closes #${card.number}".`;
-}
-
-const ISSUE_RULES = `The issue is attached, with its comments from GitHub if there are any. Take those into account; where they differ from the description, the latest comment counts.
-
-If the issue has a task list, keep it up to date: tick off each item with ${CHECK_TOOL} as soon as it is done. Without that tool, change "- [ ]" to "- [x]" with gh and leave the rest of the issue as it is.`;
-const DONE_RULES = "Go through the task list once more. Tick off what is done. Leave the rest open, and say in the pull request what is open and why.";
 
 type PullRef = { number: number; branch: string; draft: boolean };
 
@@ -115,8 +101,8 @@ async function loadAgentOptions(paseo: PaseoApi, cwd: string) {
   return { options, loading: entries.some((entry) => entry.status === "loading") };
 }
 
-// Agent and thinking level for a new agent in `cwd`, defaulting to the last ones started.
-export function useAgentPicker(cwd: string) {
+// Agent and thinking level for a new agent in `cwd`, defaulting to the last ones started, or to `picked`.
+export function useAgentPicker(cwd: string, picked?: { agent: string; thinking: string | null }) {
   const paseo = usePaseo();
   const settings = useSettings(boardSettings);
   const query = useQuery({
@@ -124,8 +110,8 @@ export function useAgentPicker(cwd: string) {
     queryFn: () => loadAgentOptions(paseo, cwd),
     refetchInterval: (query) => (query.state.data?.loading ? 2_000 : false),
   });
-  const [pickedAgent, setAgent] = useState<string | null>(null);
-  const [pickedThinking, setThinking] = useState<string | null>(null);
+  const [pickedAgent, setAgent] = useState<string | null>(picked?.agent ?? null);
+  const [pickedThinking, setThinking] = useState<string | null>(picked?.thinking ?? null);
 
   const options = query.data?.options ?? [];
   const saved = settings.status === "ready" ? settings.values : null;
@@ -151,7 +137,7 @@ export function useAgentPicker(cwd: string) {
 type Picker = ReturnType<typeof useAgentPicker>;
 
 // The agent and thinking level, as two buttons that open a menu.
-function AgentButtons({ theme, picker, onOpen }: { theme: Theme; picker: Picker; onOpen(id: string, button: View | null): void }) {
+export function AgentButtons({ theme, picker, onOpen }: { theme: Theme; picker: Picker; onOpen(id: string, button: View | null): void }) {
   const { query, agent, thinking } = picker;
   if (!agent) {
     return (
@@ -177,7 +163,7 @@ function AgentButtons({ theme, picker, onOpen }: { theme: Theme; picker: Picker;
 }
 
 type Choices = Record<string, { options: Choice[]; selected: string; onSelect(value: string): void }>;
-const agentChoices = ({ options, agent, thinking, setAgent, setThinking }: Picker): Choices => ({
+export const agentChoices = ({ options, agent, thinking, setAgent, setThinking }: Picker): Choices => ({
   agent: { options, selected: agent?.value ?? "", onSelect: setAgent },
   thinking: { options: agent?.thinking ?? [], selected: thinking ?? "", onSelect: setThinking },
 });

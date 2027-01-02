@@ -20,6 +20,21 @@ export function issueFromUrl(url: unknown): { repo: string; number: number } | n
   return match && { repo: match[1], number: Number(match[2]) };
 }
 
+// What an agent that builds is told.
+export const ISSUE_RULES = `The issue is attached, with its comments from GitHub if there are any. Take those into account; where they differ from the description, the latest comment counts.
+
+If the issue has a task list, keep it up to date: tick off each item with ${CHECK_TOOL} as soon as it is done. Without that tool, change "- [ ]" to "- [x]" with gh and leave the rest of the issue as it is.`;
+export const DONE_RULES = "Go through the task list once more. Tick off what is done. Leave the rest open, and say in the pull request what is open and why.";
+
+export function buildPrompt(card: { number: number; title: string }, repo: string): string {
+  return `Work on GitHub issue #${card.number} in ${repo}: ${card.title}
+${ISSUE_RULES}
+
+When you're done:
+${DONE_RULES}
+Commit your work and open a pull request whose description includes "Closes #${card.number}".`;
+}
+
 type Named = { name: string };
 export type NewIssue = { types: readonly Named[]; priorities: readonly Named[]; labels: readonly Named[]; images: number; followUp?: number };
 

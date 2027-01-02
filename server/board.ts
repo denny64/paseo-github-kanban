@@ -171,12 +171,12 @@ export async function loadBoard(
 
   type Page = Nodes<RawIssue> & { pageInfo: { hasNextPage: boolean; endCursor: string } };
   const { repository } = await graphql<{
-    repository: RawFields & { labels: Nodes<{ name: string; color: string }>; open: Page; closed: Nodes<RawIssue> };
+    repository: RawFields & RawLabels & { open: Page; closed: Nodes<RawIssue> };
   }>(
     `query($owner: String!, $name: String!) {
       repository(owner: $owner, name: $name) {
         ${REPO_FIELDS}
-        labels(first: 100, orderBy: { field: NAME, direction: ASC }) { nodes { name color } }
+        ${REPO_LABELS}
         open: issues(states: OPEN, first: 100, orderBy: { field: UPDATED_AT, direction: DESC }) {
           nodes { ${issueFields(boardId)} }
           pageInfo { hasNextPage endCursor }
@@ -214,12 +214,25 @@ export async function loadBoard(
   const cards = [...openIssues, ...closedIssues]
     .filter((issue) => !issue.labels.nodes.some((label) => label.name === ARCHIVED_LABEL))
     .map((issue) => toCard(issue, repository, boardId));
-  const fields: Fields = {
-    types: repository.issueTypes?.nodes ?? [],
-    priorities: (priorityField(repository)?.options ?? []).map(({ name, color }) => ({ name, color })),
-    labels: repository.labels.nodes.filter((label) => !KANBAN_LABELS.includes(label.name) && label.name !== ARCHIVED_LABEL),
-  };
-  return { repo, fields, cards };
+  return { repo, fields: toFields(repository), cards };
+}
+
+const REPO_LABELS = "labels(first: 100, orderBy: { field: NAME, direction: ASC }) { nodes { name color } }";
+type RawLabels = { labels: Nodes<{ name: string; color: string }> };
+
+const toFields = (repository: RawFields & RawLabels): Fields => ({
+  types: repository.issueTypes?.nodes ?? [],
+  priorities: (priorityField(repository)?.options ?? []).map(({ name, color }) => ({ name, color })),
+  labels: repository.labels.nodes.filter((label) => !KANBAN_LABELS.includes(label.name) && label.name !== ARCHIVED_LABEL),
+});
+
+// What a repo has to choose from, without its issues.
+export async function readFields(repo: string): Promise<Fields> {
+  const { repository } = await graphql<{ repository: RawFields & RawLabels }>(
+    `query($owner: String!, $name: String!) { repository(owner: $owner, name: $name) { ${REPO_FIELDS} ${REPO_LABELS} } }`,
+    splitRepo(repo),
+  );
+  return toFields(repository);
 }
 
 async function readIssue(repo: string, number: number, boardId: string | null) {
@@ -299,32 +312,39 @@ async function setStatus(issue: RawIssue, boardId: string, fieldId: string, opti
   );
 }
 
-export async function createCard(
-  { repo, boardId, title, body, type, priority, labels }: Pick<RpcInput<typeof createCardRpc>, "repo" | "boardId" | "type" | "priority" | "labels"> & {
-    title: string;
-    body: string;
-  },
-): Promise<Card> {
+type NewIssue = Pick<RpcInput<typeof createCardRpc>, "repo" | "type" | "labels"> & { title: string; body: string };
+
+// Only the issue, and its number.
+export async function openIssue({ repo, title, body, type, labels }: NewIssue): Promise<number> {
   const url = await gh([
     "issue", "create", "--repo", repo, `--title=${title}`, `--body=${body}`, ...(type ? [`--type=${type}`] : []), ...labels.map((label) => `--label=${label}`),
   ]);
   const match = url.trim().match(/\/(\d+)\/?$/);
   if (!match) throw new Error(`Could not parse issue number from GitHub CLI output: ${url.trim()}`);
-  const number = Number(match[1]);
+  return Number(match[1]);
+}
 
+// Its priority, and its place on the board.
+export async function placeIssue({ repo, number, boardId, priority }: { repo: string; number: number; boardId: string | null; priority: string | null }): Promise<void> {
+  if (!boardId && !priority) return;
+  const { issue, fields } = await readIssue(repo, number, boardId);
+  const addToTodo = async (boardId: string) => {
+    const field = await readStatusField(boardId);
+    const option = statusForColumn(field.options, "todo");
+    // Without a To do option it still belongs on the board.
+    await (option ? setStatus(issue, boardId, field.id, option.id) : addToBoard(issue, boardId));
+  };
+  const results = await Promise.allSettled([priority ? setPriority(issue, fields, priority) : null, boardId ? addToTodo(boardId) : null]);
+  const failed = results.find((result) => result.status === "rejected");
+  if (failed) throw failed.reason;
+}
+
+export async function createCard({ boardId, priority, ...issue }: NewIssue & { boardId: string | null; priority: string | null }): Promise<Card> {
+  const number = await openIssue(issue);
   // The issue exists now. Failing here would invite a second try and a duplicate,
   // so a missing priority or status shows on the card instead.
-  if (boardId || priority) {
-    const { issue, fields } = await readIssue(repo, number, boardId);
-    const addToTodo = async (boardId: string) => {
-      const field = await readStatusField(boardId);
-      const option = statusForColumn(field.options, "todo");
-      // Without a To do option it still belongs on the board.
-      await (option ? setStatus(issue, boardId, field.id, option.id) : addToBoard(issue, boardId));
-    };
-    await Promise.allSettled([priority ? setPriority(issue, fields, priority) : null, boardId ? addToTodo(boardId) : null]);
-  }
-  return readCard(repo, number, boardId);
+  await placeIssue({ repo: issue.repo, number, boardId, priority }).catch(() => {});
+  return readCard(issue.repo, number, boardId);
 }
 
 export async function updateCard(

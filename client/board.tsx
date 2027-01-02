@@ -1,7 +1,7 @@
 import { openExternalUrl, type PluginScreenProps } from "@getpaseo/plugin/client";
 import { Icon, Modal, ScrollView, useToast } from "@getpaseo/plugin/client/react-native";
 import { useQueryClient } from "@tanstack/react-query";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Pressable, type ScrollView as Scroller, Text, View } from "react-native";
 import { type CardPatch, COLUMNS, type ColumnId, type DraftStatus, type Schedule } from "../shared/board";
 import { compareCards, type FilterId, matches, NO_FILTERS, SORTS, type SortId } from "../shared/filters";
@@ -23,6 +23,7 @@ import {
   fieldsLabel,
   NewIssueTile,
   PriorityTag,
+  RecurringMark,
   ScheduleBadge,
   TaskProgress,
   type Theme,
@@ -35,6 +36,8 @@ import { DeleteIssue, RightClick, useIssueMenu } from "./issue-menu";
 import { ListView } from "./list-view";
 import { Menu, type MenuOption, useMenu } from "./menu";
 import { NewIssue } from "./new-issue";
+import { PlanEditor } from "./plan-editor";
+import { PLANNED, PlannedColumn, PlannedList } from "./plans";
 import { CardPull } from "./pull-request";
 import { RepoIcon } from "./repo-icon";
 import {
@@ -49,6 +52,7 @@ import {
   useUpdateCard,
 } from "./use-boards";
 import { useBoardData } from "./use-board-data";
+import { planMatches, usePlans } from "./use-plans";
 import { usePrefs } from "./use-prefs";
 import { canHover, goBack, isWeb } from "./web";
 
@@ -60,20 +64,25 @@ const PHONE_PADDING = 16;
 // What a phone shows of the next column.
 const PEEK = 24;
 const SNAP = { scrollSnapType: "x mandatory", scrollPaddingLeft: PHONE_PADDING } as object;
+const SNAP_WIDE = { scrollSnapType: "x mandatory", scrollPaddingLeft: BOARD_PADDING } as object;
 const SNAP_COLUMN = { scrollSnapAlign: "start" } as object;
 
-// The column a phone was at, as the board loses it while an issue is open over it.
-let lastColumn = 0;
+// The places on the board from left to right. It opens at To do: the planned issues are a scroll to the left.
+const PLACES = COLUMNS.length + 1;
+const FIRST = 1;
+// The place the board was at, as a phone loses it while an issue is open over it.
+let lastColumn = FIRST;
+let leftForScreen = false;
 
 // The id of the menu of one issue on the board, before its key.
 const ISSUE_MENU = "issue ";
 
 // Each screen starts fresh: on a phone an issue, and the window for a new one, open as their own.
 export function BoardSurface(props: PluginScreenProps) {
-  const { issue, new: creating } = props.params;
+  const { issue, new: creating, plan } = props.params;
   return (
     <Touch.Provider value={props.layout.compact}>
-      <BoardScreen key={issue ?? creating ?? ""} {...props} />
+      <BoardScreen key={issue ?? creating ?? plan ?? ""} {...props} />
     </Touch.Provider>
   );
 }
@@ -103,11 +112,12 @@ function BoardScreen({ theme, layout, navigation, params, openScreen }: PluginSc
 
   const { compact } = layout;
   // Opened as a screen of its own, so there is no board behind it.
-  const alone = compact && !!(params.issue || params.new);
+  const alone = compact && !!(params.issue || params.new || params.plan);
   const [openCard, setOpenCard] = useState<string | null>(params.issue ?? null);
   const away = useRef(false);
   const openOnPhone = (params: Record<string, string>) => {
     lastColumn = inView;
+    leftForScreen = true;
     away.current = true;
     openScreen({ screenId: "board", params });
   };
@@ -117,6 +127,7 @@ function BoardScreen({ theme, layout, navigation, params, openScreen }: PluginSc
     setOpenCard(null);
     setCreating(false);
     setFollowKey(null);
+    setPlanOpen(null);
   };
   const [deleting, setDeleting] = useState<BoardCard | null>(null);
   const [clearingDone, setClearingDone] = useState(false);
@@ -125,15 +136,31 @@ function BoardScreen({ theme, layout, navigation, params, openScreen }: PluginSc
   const [followKey, setFollowKey] = useState<string | null>(params.follow ?? null);
   const followUp = (followKey && boards.cards.find((c) => c.key === followKey)) || null;
   const startCreating = boards.repos.length > 0 ? () => (compact ? openOnPhone({ new: "1" }) : setCreating(true)) : undefined;
-  // The column a phone shows, by its place.
-  const [inView, setInView] = useState(lastColumn);
+  // The plan that is open, or "new".
+  const [planOpen, setPlanOpen] = useState<string | null>(params.plan ?? null);
+  const openPlan = (plan: string) => (compact ? openOnPhone({ plan }) : setPlanOpen(plan));
+  const planned = usePlans();
+  const plans = planned.plans.filter((plan) => planMatches(plan, filters));
+  const shownPlan = planned.plans.find((plan) => plan.id === planOpen) ?? null;
+  // The first column in view, by its place.
+  const [inView, setInView] = useState(() => {
+    // Only back from an issue it stays where it was.
+    if (!alone) {
+      if (!compact || (!leftForScreen && lastColumn < FIRST)) lastColumn = FIRST;
+      leftForScreen = false;
+    }
+    return lastColumn;
+  });
   const tabsRef = useRef<Scroller>(null);
-  useEffect(() => {
-    // Keeps its tab in view too.
-    if (inView >= COLUMNS.length / 2) tabsRef.current?.scrollToEnd({ animated: true });
-    else tabsRef.current?.scrollTo({ x: 0, animated: true });
-  }, [inView]);
+  // Where the tab of To do starts: like its column it comes first, with the planned issues to its left.
+  const firstTab = useRef(0);
+  const showTab = (animated: boolean) => {
+    if (inView >= PLACES / 2) tabsRef.current?.scrollToEnd({ animated });
+    else tabsRef.current?.scrollTo({ x: inView < FIRST ? 0 : firstTab.current, animated });
+  };
+  useEffect(() => showTab(true), [inView]);
   const menu = useMenu(drag.rootRef);
+  const newRef = useRef<View>(null);
   const issueMenu = useIssueMenu(theme);
   const openIssueMenu = (key: string, at: { x: number; y: number }) => menu.openAt(ISSUE_MENU + key, at);
   const menuKey = menu.menu?.id.startsWith(ISSUE_MENU) ? menu.menu.id.slice(ISSUE_MENU.length) : null;
@@ -214,9 +241,10 @@ function BoardScreen({ theme, layout, navigation, params, openScreen }: PluginSc
     ? Math.max(0, boardWidth - PHONE_PADDING - COLUMN_GAP - PEEK)
     : Math.max(MIN_COLUMN_WIDTH, Math.floor((boardWidth - 2 * BOARD_PADDING - (COLUMNS.length - 1) * COLUMN_GAP) / COLUMNS.length));
   const step = columnWidth + COLUMN_GAP;
-  // Back from an issue or the list, or turned on its side.
-  useEffect(() => {
-    if (!compact || boardWidth === 0) return;
+  const snap = drag.active ? null : compact ? SNAP : SNAP_WIDE;
+  // Just opened, back from an issue or the list, or another size.
+  useLayoutEffect(() => {
+    if (boardWidth === 0) return;
     drag.scrollerRef.current?.scrollTo({ x: lastColumn * step, animated: false });
     setInView(lastColumn);
     away.current = false;
@@ -244,7 +272,7 @@ function BoardScreen({ theme, layout, navigation, params, openScreen }: PluginSc
     body = <Message styles={styles} text="Loading issues…" />;
   } else if (alone) {
     // Only when it isn't among the cards, for example after a link to an archived one.
-    body = card || creating ? null : <Message styles={styles} text="This issue isn't on the board any more." />;
+    body = card || creating || planOpen ? null : <Message styles={styles} text="This issue isn't on the board any more." />;
   } else if (view === "list") {
     body = (
       <ListView
@@ -260,6 +288,8 @@ function BoardScreen({ theme, layout, navigation, params, openScreen }: PluginSc
         drafts={drafts}
         onCreate={compact ? undefined : startCreating}
         shows={shows}
+        recurring={planned.issues}
+        planned={<PlannedList theme={theme} plans={plans} targets={boards.repos} onOpen={openPlan} onCreate={() => openPlan("new")} />}
       />
     );
   } else {
@@ -267,6 +297,7 @@ function BoardScreen({ theme, layout, navigation, params, openScreen }: PluginSc
       <>
         {compact ? (
           <ScrollView ref={tabsRef} horizontal showsHorizontalScrollIndicator={false} style={styles.tabs} contentContainerStyle={styles.tabsContent}>
+            <ColumnTab theme={theme} icon="Repeat" title={PLANNED} count={plans.length} selected={inView === 0} onPress={() => drag.scrollerRef.current?.scrollTo({ x: 0, animated: true })} />
             {COLUMNS.map((column, index) => (
               <ColumnTab
                 key={column.id}
@@ -274,10 +305,11 @@ function BoardScreen({ theme, layout, navigation, params, openScreen }: PluginSc
                 column={column.id}
                 title={column.title}
                 count={byColumn.get(column.id)!.length}
-                selected={inView === index}
+                selected={inView === index + FIRST}
                 dropping={drag.hover === column.id && drag.dragging?.card.column !== column.id}
                 dropRef={drag.target(column.id, true)}
-                onPress={() => drag.scrollerRef.current?.scrollTo({ x: index * step, animated: true })}
+                onPlace={index === 0 ? (x) => ((firstTab.current = x), showTab(false)) : undefined}
+                onPress={() => drag.scrollerRef.current?.scrollTo({ x: (index + FIRST) * step, animated: true })}
               />
             ))}
           </ScrollView>
@@ -292,16 +324,18 @@ function BoardScreen({ theme, layout, navigation, params, openScreen }: PluginSc
             onScroll={(e) => {
               const { x } = e.nativeEvent.contentOffset;
               drag.onScroll(x);
-              if (!compact || columnWidth === 0 || away.current) return;
-              lastColumn = Math.max(0, Math.min(COLUMNS.length - 1, Math.round(x / step)));
+              if (boardWidth === 0 || away.current) return;
+              lastColumn = Math.max(0, Math.min(PLACES - 1, Math.round(x / step)));
               setInView(lastColumn);
             }}
             scrollEventThrottle={16}
             // Comes to rest at a column, but not while a dragged card moves the board.
-            {...(compact && !isWeb ? { snapToInterval: step, decelerationRate: "fast" as const } : {})}
-            style={[{ flex: 1 }, compact && !drag.active ? SNAP : null]}
+            {...(!isWeb ? { snapToInterval: step, decelerationRate: "fast" as const } : {})}
+            // Its place is only known with its width.
+            style={[{ flex: 1, opacity: boardWidth === 0 ? 0 : 1 }, snap]}
             contentContainerStyle={styles.columns}
           >
+            <PlannedColumn theme={theme} plans={plans} targets={boards.repos} width={columnWidth} heading={!compact} snap={SNAP_COLUMN} onOpen={openPlan} onCreate={() => openPlan("new")} />
             {COLUMNS.map((column) => (
               <Column
                 key={column.id}
@@ -315,6 +349,7 @@ function BoardScreen({ theme, layout, navigation, params, openScreen }: PluginSc
                 // A phone has the button at the top, and no room for both.
                 onCreate={column.id === "todo" && !compact ? startCreating : undefined}
                 shows={shows}
+                recurring={planned.issues}
                 schedules={schedules}
                 drag={drag}
                 openKey={openCard ?? menuKey}
@@ -393,6 +428,13 @@ function BoardScreen({ theme, layout, navigation, params, openScreen }: PluginSc
         selected: [sort.by],
         stay: true,
         onSelect: (value) => updatePrefs({ sort: { by: value as SortId, reverse: false } }),
+      };
+    }
+    if (id === "new") {
+      return {
+        options: [{ value: "plan", label: "Plan new issue", icon: <Icon name="Repeat" size={14} color={theme.colors.foregroundMuted} /> }],
+        selected: [],
+        onSelect: () => openPlan("new"),
       };
     }
     if (id === "done") {
@@ -504,16 +546,20 @@ function BoardScreen({ theme, layout, navigation, params, openScreen }: PluginSc
                 <ToolButton theme={theme} compact={compact} icon="SlidersHorizontal" label="View" onOpen={(button) => menu.open("view", button)} />
               </>
             ) : null}
-            <Button
-              theme={theme}
-              // On a phone the board's name needs the room.
-              label={layout.compact ? undefined : "New issue"}
-              accessibilityLabel="New issue"
-              icon="Plus"
-              color={GREEN}
-              disabled={!startCreating}
-              onPress={() => startCreating?.()}
-            />
+            <View ref={newRef} style={{ flexDirection: "row", gap: 1, borderRadius: 8, overflow: "hidden" }}>
+              <Button
+                theme={theme}
+                // On a phone the board's name needs the room.
+                label={layout.compact ? undefined : "New issue"}
+                accessibilityLabel="New issue"
+                icon="Plus"
+                color={GREEN}
+                square
+                disabled={!startCreating}
+                onPress={() => startCreating?.()}
+              />
+              <Button theme={theme} accessibilityLabel="More ways to create an issue" icon="ChevronDown" color={GREEN} square narrow disabled={!startCreating} onPress={() => menu.open("new", newRef.current)} />
+            </View>
           </View>
 
           {skipped.length > 0 ? (
@@ -552,6 +598,10 @@ function BoardScreen({ theme, layout, navigation, params, openScreen }: PluginSc
             setOpenCard(key);
           }}
         />
+      ) : null}
+
+      {planOpen && boards.repos.length > 0 && (planOpen === "new" || shownPlan) ? (
+        <PlanEditor key={planOpen} theme={theme} compact={layout.compact} plan={shownPlan} targets={boards.repos} boardId={boardId ?? null} onClose={close} />
       ) : null}
 
       <DeleteIssue
@@ -656,10 +706,13 @@ function Column({
   onDoneMenu,
   onCreate,
   shows,
+  recurring,
 }: {
   theme: Theme;
   column: ColumnId;
   title?: string;
+  // Keys of the cards that came from a planned issue.
+  recurring: ReadonlySet<string>;
   width: number;
   cards: BoardCard[];
   schedules: Map<string, Schedule>;
@@ -719,6 +772,7 @@ function Column({
                   schedule={schedules.get(card.key)}
                   draft={drafts.get(card.key)}
                   shows={shows}
+                  recurring={recurring.has(card.key)}
                   open={card.key === openKey}
                   onPress={() => !drag.justDropped() && onOpen(card.key)}
                   onArchive={() => onArchive(card.key)}
@@ -744,6 +798,7 @@ function CardTile({
   schedule,
   draft,
   shows,
+  recurring,
   lifted,
   open,
   onPress,
@@ -756,6 +811,7 @@ function CardTile({
   schedule?: Schedule;
   draft?: DraftStatus;
   shows(field: FieldId): boolean;
+  recurring?: boolean;
   // The copy that follows the pointer while dragging.
   lifted?: boolean;
   // Its details are showing.
@@ -814,6 +870,7 @@ function CardTile({
         {draft ? <DraftBadge theme={theme} draft={draft} /> : null}
         <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", columnGap: 10, rowGap: 6 }}>
           {card.type && shows("type") ? <TypeTag type={card.type} size={14} /> : null}
+          {recurring ? <RecurringMark theme={theme} /> : null}
           {shows("pull") ? <CardPull theme={theme} card={card} /> : null}
           {shows("tasks") ? <TaskProgress theme={theme} body={card.body} column={card.column} /> : null}
           {(shows("labels") ? card.labels : []).map((label) => (
@@ -833,25 +890,31 @@ function CardTile({
 function ColumnTab({
   theme,
   column,
+  icon,
   title,
   count,
   selected,
   dropping,
   dropRef,
+  onPlace,
   onPress,
 }: {
   theme: Theme;
-  column: ColumnId;
+  column?: ColumnId;
+  // In place of the column's dot.
+  icon?: string;
   title: string;
   count: number;
   selected: boolean;
-  dropping: boolean;
-  dropRef(view: View | null): void;
+  dropping?: boolean;
+  dropRef?(view: View | null): void;
+  onPlace?(x: number): void;
   onPress(): void;
 }) {
   return (
     <Pressable
       ref={dropRef}
+      onLayout={onPlace && (({ nativeEvent }) => onPlace(nativeEvent.layout.x))}
       accessibilityRole="tab"
       accessibilityState={{ selected }}
       aria-selected={selected}
@@ -869,7 +932,7 @@ function ColumnTab({
         backgroundColor: selected || dropping ? theme.colors.surface2 : "transparent",
       }}
     >
-      <View style={{ width: 8, height: 8, borderRadius: 4, backgroundColor: columnColor(theme, column) }} />
+      {column ? <View style={{ width: 8, height: 8, borderRadius: 4, backgroundColor: columnColor(theme, column) }} /> : <Icon name={icon!} size={12} color={theme.colors.foregroundMuted} />}
       <Text style={{ color: selected ? theme.colors.foreground : theme.colors.foregroundMuted, fontSize: 13 }}>
         {title} {count}
       </Text>

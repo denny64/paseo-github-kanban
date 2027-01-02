@@ -60,6 +60,20 @@ No project is selected for you, and the window asks again each time you open it.
 
 In the browser and the desktop app you can also add images and text files: with the paperclip, by pasting, or by dropping them anywhere on the window. Text files are added to the description. Images only go to the agent, which describes them, because GitHub has no API to upload them to an issue.
 
+## Planned issues
+
+For work that comes back, such as monthly maintenance. Choose **Plan new issue** under the arrow beside **New issue**, or scroll left from To do to the **Planned** column. In the list, the planned issues are a folded group at the top.
+
+It is a form, without an agent. Fill in the title and description, and a type, priority and labels if you like. Tick one or more projects and choose how often: every so many days, weeks, months or years. It starts at once a month, for the first time a month from now at 9:00.
+
+- However many projects it is for, a plan is one card. Click it to change, pause or delete it, or to create its issues right away.
+- When it's time, each project gets its own issue in To do, marked with a repeat icon. A project whose last issue from this plan is still open is skipped.
+- A type, priority or label that a project doesn't have is left out there.
+- With **Create it and start the build**, the agent you chose also starts on each issue, one project at a time.
+- What goes wrong shows on the card. A project that failed is tried again after half an hour.
+
+Plans are kept on the machine running the Paseo daemon, in `plugin-data/paseo-github-kanban/plans.json` in Paseo's home folder, not on GitHub. Issues are created with Paseo closed, as long as the daemon runs. If it was off at the time, they are created once when it's back; what was missed before that isn't made up for. Builds need the board to have been open, or an agent to have been active, since the daemon started, and otherwise wait for that.
+
 ## Filters and sorting
 
 Cards show their project's icon from Paseo (a coloured letter for a project without one), type, priority, labels and how far their task list is. **Filter** narrows the board down by project, type, priority and label; what is on shows above the board, each with a cross to take it off. **View** sorts by priority, last update, creation date or project, in either direction. Both menus stay open while you choose; press beside them or Escape to close them. Paseo remembers your choices. Done is sorted by last update when you sort by priority.

@@ -3,8 +3,10 @@ import { archiveCard, listBoards, loadBoard, moveCard, updateCard } from "./serv
 import { listComments } from "./server/comments";
 import { createIssue, listDrafts } from "./server/drafts";
 import { addIssueTools, forgetAgent } from "./server/issue-tools";
+import { rememberPaseo } from "./server/paseo";
+import { deletePlan, listPlans, pausePlan, runDuePlans, runPlan, runPlannedBuilds, savePlan, stopPlans } from "./server/plans";
 import { listPulls, mergePull } from "./server/pulls";
-import { cancelSchedule, createSchedule, deleteCard, listSchedules, rememberPaseo, runDueSchedules } from "./server/schedules";
+import { cancelSchedule, createSchedule, deleteCard, listSchedules, runDueSchedules } from "./server/schedules";
 import {
   archiveCardRpc,
   boardSettings,
@@ -12,14 +14,19 @@ import {
   createCardRpc,
   createScheduleRpc,
   deleteCardRpc,
+  deletePlanRpc,
   listBoardsRpc,
   listCommentsRpc,
   listDraftsRpc,
+  listPlansRpc,
   listPullsRpc,
   listSchedulesRpc,
   loadBoardRpc,
   mergePullRpc,
   moveCardRpc,
+  pausePlanRpc,
+  runPlanRpc,
+  savePlanRpc,
   updateCardRpc,
 } from "./shared/board";
 
@@ -42,6 +49,11 @@ export default function contribute(server: PluginServerContext) {
   server.handle(createScheduleRpc, createSchedule);
   server.handle(listSchedulesRpc, listSchedules);
   server.handle(cancelScheduleRpc, cancelSchedule);
+  server.handle(listPlansRpc, listPlans);
+  server.handle(savePlanRpc, savePlan);
+  server.handle(deletePlanRpc, deletePlan);
+  server.handle(pausePlanRpc, pausePlan);
+  server.handle(runPlanRpc, runPlan);
   // Agent activity also hands over a Paseo API, so schedules fire after a
   // daemon restart even if nobody opens the board.
   const unsubscribe = [
@@ -50,8 +62,12 @@ export default function contribute(server: PluginServerContext) {
     server.on("agent.created", (_event, context) => rememberPaseo(context)),
     server.on("agent.turn_ended", (_event, context) => rememberPaseo(context)),
   ];
-  const timer = setInterval(() => void runDueSchedules(), 30_000);
+  const timer = setInterval(() => {
+    void runDueSchedules();
+    void runDuePlans().then(runPlannedBuilds);
+  }, 30_000);
   return () => {
+    stopPlans();
     clearInterval(timer);
     for (const off of unsubscribe) off();
   };

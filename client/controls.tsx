@@ -74,6 +74,8 @@ export function Button({
   primary,
   color: fill,
   disabled,
+  square,
+  narrow,
   accessibilityLabel,
   onPress,
 }: {
@@ -81,6 +83,10 @@ export function Button({
   label?: string;
   icon?: string;
   primary?: boolean;
+  // Side by side in one rounded box.
+  square?: boolean;
+  // For an arrow beside a button.
+  narrow?: boolean;
   // Its own background, with white text.
   color?: string;
   disabled?: boolean;
@@ -101,10 +107,10 @@ export function Button({
         alignItems: "center",
         justifyContent: "center",
         gap: 6,
-        ...(touch ? { minWidth: TOUCH_SIZE, minHeight: TOUCH_SIZE } : {}),
+        ...(touch ? { minWidth: narrow ? 34 : TOUCH_SIZE, minHeight: TOUCH_SIZE } : {}),
         paddingHorizontal: label ? 12 : 8,
         paddingVertical: 8,
-        borderRadius: 8,
+        borderRadius: square ? 0 : 8,
         backgroundColor: fill ?? (primary ? theme.colors.accent : theme.colors.surface2),
         opacity: disabled ? 0.5 : pressed ? 0.8 : 1,
       })}
@@ -196,6 +202,15 @@ const TYPE_TILES: Record<string, { svg: string }> = {
   feature: tile(TYPE_COLORS.feature, '<path d="M5 3.5h6a.5.5 0 0 1 .5.5v8.5L8 9.6l-3.5 2.9V4a.5.5 0 0 1 .5-.5z" fill="#ffffff"/>'),
 };
 const typeColor = (type: { name: string; color: string }) => TYPE_COLORS[type.name.toLowerCase()] ?? githubColor(type.color);
+
+// Came from a planned issue.
+export function RecurringMark({ theme }: { theme: Theme }) {
+  return (
+    <View accessibilityLabel="Created by a plan">
+      <Icon name="Repeat" size={13} color={theme.colors.foregroundMuted} />
+    </View>
+  );
+}
 
 // Priority and type are only icons, so rows and cards add this to their own label.
 const PULL_LABELS = { open: "pull request open", merged: "pull request merged", blocked: "pull request can't be merged", draft: "draft pull request" };

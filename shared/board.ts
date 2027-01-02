@@ -1,5 +1,6 @@
 import { defineRpc, defineSettings } from "@getpaseo/plugin";
 import { z } from "zod";
+import { isWall, UNITS } from "./recurring";
 
 export { COLUMNS, type ColumnId } from "./columns";
 
@@ -218,6 +219,50 @@ export const cancelScheduleRpc = defineRpc({
   input: z.object({ id: z.string() }),
   output: z.object({}),
 });
+
+// An issue that is created again and again, in one or more repos. The daemon does it, so it
+// happens with Paseo closed.
+const planInput = z.object({
+  title: z.string().trim().min(1).max(256),
+  body: z.string(),
+  // Left out in a repo that doesn't have them.
+  type: z.string().nullable(),
+  priority: z.string().nullable(),
+  labels: z.array(z.string()),
+  projects: z.array(z.object({ repo: z.string(), projectId: z.string(), projectRootPath: z.string() })).min(1),
+  every: z.object({ count: z.number().int().min(1).max(999), unit: z.enum(UNITS) }),
+  // The first time, on the clock of `zone`.
+  start: z.string().refine(isWall, "Not a date and time"),
+  zone: z.string(),
+  // The agent that starts on each new issue; null only creates them. `agent` and `thinking` are your picks.
+  build: z.object({ config: z.looseObject({ provider: z.string() }), agent: z.string(), thinking: z.string().nullable() }).nullable(),
+  boardId,
+});
+export type PlanInput = z.infer<typeof planInput>;
+
+export const planSchema = planInput.extend({
+  id: z.string(),
+  nextAt: z.string(),
+  paused: z.boolean(),
+  // Creating issues right now.
+  busy: z.boolean(),
+  // What came out of it, as "owner/repo#12".
+  issues: z.array(z.string()),
+  // How the last time went, per repo. Skipped: the issue before (`number`) was still open.
+  results: z.array(
+    z.object({ repo: z.string(), state: z.enum(["created", "skipped", "failed"]), number: z.number().nullable(), message: z.string().nullable(), at: z.string() }),
+  ),
+});
+export type Plan = z.infer<typeof planSchema>;
+
+const planId = z.object({ id: z.string() });
+export const listPlansRpc = defineRpc({ name: "plan.list", input: z.object({}), output: z.object({ plans: z.array(planSchema) }) });
+// Without an id, a new one.
+export const savePlanRpc = defineRpc({ name: "plan.save", input: planInput.extend({ id: z.string().optional() }), output: planSchema });
+export const deletePlanRpc = defineRpc({ name: "plan.delete", input: planId, output: z.object({}) });
+export const pausePlanRpc = defineRpc({ name: "plan.pause", input: planId.extend({ paused: z.boolean() }), output: planSchema });
+// Creates the issues now. The next time stays the same.
+export const runPlanRpc = defineRpc({ name: "plan.run", input: planId, output: planSchema });
 
 export const boardSettings = defineSettings({
   id: "board",

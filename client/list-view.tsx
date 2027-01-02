@@ -1,4 +1,5 @@
 import { ScrollView } from "@getpaseo/plugin/client/react-native";
+import type { ReactNode } from "react";
 import { Pressable, Text, View } from "react-native";
 import { COLUMNS, type ColumnId, type DraftStatus, type Schedule } from "../shared/board";
 import type { FieldId } from "../shared/fields";
@@ -13,6 +14,7 @@ import {
   fieldsLabel,
   NewIssueTile,
   PriorityTag,
+  RecurringMark,
   ScheduleBadge,
   TaskProgress,
   type Theme,
@@ -37,6 +39,8 @@ export function ListView({
   onDoneMenu,
   onCreate,
   shows,
+  planned,
+  recurring,
 }: {
   theme: Theme;
   compact: boolean;
@@ -50,12 +54,17 @@ export function ListView({
   onDoneMenu(button: View | null): void;
   onCreate?(): void;
   shows(field: FieldId): boolean;
+  // The planned issues, above the rest.
+  planned: ReactNode;
+  // Keys of the cards that came from one.
+  recurring: ReadonlySet<string>;
 }) {
   return (
     <ScrollView
       style={{ flex: 1 }}
       contentContainerStyle={{ gap: 20, paddingHorizontal: compact ? 16 : 24, paddingBottom: 24 }}
     >
+      {planned}
       {COLUMNS.map((column) => {
         const cards = byColumn.get(column.id)!;
         return (
@@ -92,6 +101,7 @@ export function ListView({
                       schedule={schedules.get(card.key)}
                       draft={drafts.get(card.key)}
                       shows={shows}
+                      recurring={recurring.has(card.key)}
                       first={index === 0}
                       open={card.key === openKey}
                       onPress={() => onOpen(card.key)}
@@ -116,6 +126,7 @@ function ListRow({
   schedule,
   draft,
   shows,
+  recurring,
   first,
   open,
   onPress,
@@ -127,6 +138,7 @@ function ListRow({
   schedule?: Schedule;
   draft?: DraftStatus;
   shows(field: FieldId): boolean;
+  recurring: boolean;
   first: boolean;
   open: boolean;
   onPress(): void;
@@ -168,6 +180,7 @@ function ListRow({
             <Text style={[muted, { flexShrink: 1 }]} numberOfLines={1}>
               {[shows("updated") && age, place].filter(Boolean).join(" · ")}
             </Text>
+            {recurring ? <RecurringMark theme={theme} /> : null}
             {shows("pull") ? <CardPull theme={theme} card={card} /> : null}
             {shows("tasks") ? <TaskProgress theme={theme} body={card.body} column={card.column} /> : null}
             {schedule ? <ScheduleBadge theme={theme} schedule={schedule} /> : null}
@@ -185,6 +198,7 @@ function ListRow({
             <Text style={[title, { flexShrink: 1 }]} numberOfLines={1}>
               {card.title}
             </Text>
+            {recurring ? <RecurringMark theme={theme} /> : null}
             {(shows("labels") ? card.labels : []).slice(0, 2).map((label) => (
               <LabelPill key={label.name} theme={theme} name={label.name} color={label.color} />
             ))}
