@@ -42,6 +42,8 @@ The chain at the top copies the link to the issue.
 
 **Delete issue** removes the issue and its comments from GitHub for good, after asking you. A scheduled build for it is cancelled; chats, branches and pull requests stay. GitHub only lets admins of a repo do this, so elsewhere the option isn't there.
 
+**Run all**, under the three dots in the To do column's heading (on a phone under **View**), starts a build for every issue in that column, or for those your filters show. It asks first, and says how many there are in which projects. They are built one at a time, in the order of the column. The others say **In the queue**; **Stop the queue**, in the same menu, leaves them in To do. The queue is kept by the daemon, so it goes on with Paseo closed. Issues that already have a build or a start of their own planned are left out. A build doesn't wait for the one before it to be merged, so pull requests of one project can conflict.
+
 To clear out Done, point at a done card and use its archive button (on a phone it's always there), or **Archive all** under the three dots in the Done column's heading.
 
 The board refreshes every 5 minutes and when you come back to it. The three dots at the top have **Refresh**, **Open on GitHub** and **Board settings**. On a phone they are under **View**. The number next to **Kanban** in the sidebar is how many issues are in review, whatever the board is filtered on. It refreshes every 5 minutes too, also while the board is closed.
@@ -69,7 +71,7 @@ It is a form, without an agent. Fill in the title and description, and a type, p
 - However many projects it is for, a plan is one card. Click it to change, pause or delete it, or to create its issues right away.
 - When it's time, each project gets its own issue in To do, marked with a repeat icon. A project whose last issue from this plan is still open is skipped.
 - A type, priority or label that a project doesn't have is left out there.
-- With **Create it and start the build**, the agent you chose also starts on each issue, one project at a time.
+- With **Create it and start the build**, the agent you chose also starts on each issue, one at a time and in the same queue as **Run all**.
 - What goes wrong shows on the card. A project that failed is tried again after half an hour.
 
 Plans are kept on the machine running the Paseo daemon, in `plugin-data/paseo-github-kanban/plans.json` in Paseo's home folder, not on GitHub. Issues are created with Paseo closed, as long as the daemon runs. If it was off at the time, they are created once when it's back; what was missed before that isn't made up for. Builds need the board to have been open, or an agent to have been active, since the daemon started, and otherwise wait for that.

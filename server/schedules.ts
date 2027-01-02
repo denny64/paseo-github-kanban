@@ -5,6 +5,7 @@ import { type AgentConfig, startAgent } from "../shared/start-agent";
 import { deleteIssue, moveCard, readCard } from "./board";
 import { readCommentsForAgent } from "./comments";
 import { lastPaseo, type PaseoApi, rememberPaseo } from "./paseo";
+import { dropIssue } from "./queue";
 import { listFile } from "./store";
 
 type Stored = Schedule & Omit<RpcInput<typeof createScheduleRpc>, "repo" | "runAt">;
@@ -42,6 +43,7 @@ export async function deleteCard({ repo, number }: RpcInput<typeof deleteCardRpc
   await deleteIssue(repo, number);
   // A build would otherwise still start, from the copy of the issue it was scheduled with.
   await locked(async (list) => ({ list: list.filter((s) => !(s.repo === repo && s.number === number)), result: null }));
+  await dropIssue({ repo, number });
   return {};
 }
 

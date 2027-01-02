@@ -3,7 +3,7 @@ import { Icon, Modal, ScrollView, useToast } from "@getpaseo/plugin/client/react
 import { useQueryClient } from "@tanstack/react-query";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Pressable, type ScrollView as Scroller, Text, View } from "react-native";
-import { type CardPatch, COLUMNS, type ColumnId, type DraftStatus, type Schedule } from "../shared/board";
+import { type CardPatch, COLUMNS, type ColumnId, type DraftStatus, type QueueItem, type Schedule } from "../shared/board";
 import { compareCards, type FilterId, matches, NO_FILTERS, SORTS, type SortId } from "../shared/filters";
 import { type FieldId, fieldsFor, toggleHidden } from "../shared/fields";
 import { LABELS } from "../shared/projects";
@@ -11,8 +11,8 @@ import { CardDetail, startEditing } from "./card-detail";
 import {
   Button,
   ColumnHeading,
+  ColumnMenuButton,
   columnColor,
-  DoneMenuButton,
   DraftBadge,
   errorMessage,
   GitHubIcon,
@@ -43,6 +43,7 @@ import { PLANNED, PlannedColumn, PlannedList } from "./plans";
 import { CardPull } from "./pull-request";
 import { QuickFilter, type QuickFilters } from "./quick-filter";
 import { RepoIcon } from "./repo-icon";
+import { QueueBadge, RunAll, useQueue } from "./run-all";
 import {
   type BoardCard,
   cardRef,
@@ -79,6 +80,8 @@ let leftForScreen = false;
 
 // The id of the menu of one issue on the board, before its key.
 const ISSUE_MENU = "issue ";
+// And that of a column.
+const COLUMN_MENU = "column ";
 
 // Each screen starts fresh: on a phone an issue, and the window for a new one, open as their own.
 export function BoardSurface(props: PluginScreenProps) {
@@ -117,6 +120,8 @@ function BoardScreen({ theme, layout, navigation, params, openScreen }: PluginSc
     else move.mutate({ card, column });
   });
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const queue = useQueue((error) => toast.error(`Couldn't change the queue: ${errorMessage(error)}`));
+  const [runningAll, setRunningAll] = useState(false);
 
   const { compact } = layout;
   // Opened as a screen of its own, so there is no board behind it.
@@ -188,6 +193,7 @@ function BoardScreen({ theme, layout, navigation, params, openScreen }: PluginSc
     [boardId, boards.repos, cards, filters.repos],
   );
   const options = useMemo(() => filterOptions(repos, cards), [repos, cards]);
+  const filterCount = FILTER_IDS.reduce((sum, id) => sum + filters[id].length, 0);
   const shown = useMemo(() => cards.filter((card) => matches(card, filters)), [cards, filters]);
   const byColumn = useMemo(() => {
     const groups = new Map<ColumnId, BoardCard[]>(COLUMNS.map((c) => [c.id, []]));
@@ -295,7 +301,9 @@ function BoardScreen({ theme, layout, navigation, params, openScreen }: PluginSc
         onOpen={openIssue}
         onArchive={archiveKey}
         onMenu={openIssueMenu}
-        onDoneMenu={(button) => menu.open("done", button)}
+        hasMenu={(column) => columnMenu(column).length > 0}
+        onColumnMenu={(column, button) => menu.open(COLUMN_MENU + column, button)}
+        queue={queue.items}
         drafts={drafts}
         onCreate={compact ? undefined : startCreating}
         shows={shows}
@@ -369,7 +377,8 @@ function BoardScreen({ theme, layout, navigation, params, openScreen }: PluginSc
                 onOpen={openIssue}
                 onArchive={archiveKey}
                 onMenu={openIssueMenu}
-                onDoneMenu={(button) => menu.open("done", button)}
+                onMenuButton={columnMenu(column.id).length > 0 ? (button) => menu.open(COLUMN_MENU + column.id, button) : undefined}
+                queue={queue.items}
               />
             ))}
           </ScrollView>
@@ -382,6 +391,25 @@ function BoardScreen({ theme, layout, navigation, params, openScreen }: PluginSc
   const updateCard = (patch: CardPatch, onSaved?: () => void) =>
     card && cardFields && update.mutate({ card, fields: cardFields, patch }, { onSuccess: onSaved });
   const refresh = () => !boards.fetching && void boards.refetch();
+  // What the three dots of a column offer. Without anything they aren't there.
+  function columnMenu(column: ColumnId): MenuOption[] {
+    const icon = (name: string) => <Icon name={name} size={14} color={theme.colors.foregroundMuted} />;
+    const count = byColumn.get(column)!.length;
+    if (column === "done") return count > 0 ? [{ value: "archive", label: "Archive all", icon: icon("Archive") }] : [];
+    if (column !== "todo") return [];
+    return [
+      ...(count > 0 ? [{ value: "run", label: "Run all", detail: String(count), icon: icon("Hammer") }] : []),
+      ...(queue.waiting > 0 ? [{ value: "stop", label: "Stop the queue", detail: `${queue.waiting} waiting`, icon: icon("CircleStop") }] : []),
+      ...(queue.waiting === 0 && queue.failed > 0 ? [{ value: "stop", label: "Forget failed starts", icon: icon("X") }] : []),
+      ...(filterCount > 0 ? [{ value: "reset", label: "Reset filters", icon: icon("ListFilter") }] : []),
+    ];
+  }
+  const columnAction = (value: string) => {
+    if (value === "archive") setClearingDone(true);
+    else if (value === "run") setRunningAll(true);
+    else if (value === "stop") queue.stop.mutate();
+    else updatePrefs({ filters: NO_FILTERS });
+  };
   const openOnGitHub = () => void openExternalUrl(boardUrl ?? "https://github.com/issues");
   const openMenu = menuContent();
   function menuContent(): { options: MenuOption[]; selected: string[]; multiple?: boolean; stay?: boolean; onSelect(value: string): void; onClear?(): void; back?: { label: string; onPress(): void } } | null {
@@ -422,6 +450,7 @@ function BoardScreen({ theme, layout, navigation, params, openScreen }: PluginSc
           // A desktop has a menu of its own for these.
           ...(compact
             ? [
+                ...columnMenu("todo").filter((option) => option.value !== "reset").map((option, index) => ({ ...option, line: index === 0, label: option.value === "run" ? "Run all in To do" : option.label })),
                 { ...boardActions[0], line: true },
                 ...boardActions.slice(1),
               ]
@@ -432,7 +461,10 @@ function BoardScreen({ theme, layout, navigation, params, openScreen }: PluginSc
         onSelect: (value) => {
           if (value === "board" || value === "list") updatePrefs({ view: value });
           else if (value === "reverse") updatePrefs({ sort: { ...sort, reverse: !sort.reverse } });
-          else if (boardActions.some((action) => action.value === value)) act(value);
+          else if (value === "run" || value === "stop") {
+            menu.close();
+            columnAction(value);
+          } else if (boardActions.some((action) => action.value === value)) act(value);
           else menu.go(value);
         },
       };
@@ -463,13 +495,7 @@ function BoardScreen({ theme, layout, navigation, params, openScreen }: PluginSc
         onSelect: () => openPlan("new"),
       };
     }
-    if (id === "done") {
-      return {
-        options: [{ value: "archive", label: "Archive all", icon: <Icon name="Archive" size={14} color={theme.colors.foregroundMuted} /> }],
-        selected: [],
-        onSelect: () => setClearingDone(true),
-      };
-    }
+    if (id?.startsWith(COLUMN_MENU)) return { options: columnMenu(id.slice(COLUMN_MENU.length) as ColumnId), selected: [], onSelect: columnAction };
     if (id === "fields") {
       const fields = fieldsFor(view);
       return {
@@ -569,7 +595,7 @@ function BoardScreen({ theme, layout, navigation, params, openScreen }: PluginSc
             )}
             {boards.repos.length > 0 ? (
               <>
-                <ToolButton theme={theme} compact={compact} icon="ListFilter" label="Filter" count={FILTER_IDS.reduce((sum, id) => sum + filters[id].length, 0)} onOpen={(button) => menu.open("filter", button)} onClear={() => updatePrefs({ filters: NO_FILTERS })} />
+                <ToolButton theme={theme} compact={compact} icon="ListFilter" label="Filter" count={filterCount} onOpen={(button) => menu.open("filter", button)} onClear={() => updatePrefs({ filters: NO_FILTERS })} />
                 <ToolButton theme={theme} compact={compact} icon="SlidersHorizontal" label="View" onOpen={(button) => menu.open("view", button)} />
               </>
             ) : null}
@@ -629,6 +655,17 @@ function BoardScreen({ theme, layout, navigation, params, openScreen }: PluginSc
       ) : null}
 
       {dragBuild.dialog}
+      {runningAll ? (
+        <RunAll
+          theme={theme}
+          cards={byColumn.get("todo")!}
+          filtered={filterCount > 0}
+          boardId={boardId ?? null}
+          queue={queue}
+          skip={(card) => schedules.has(card.key) || (drafts.has(card.key) && !drafts.get(card.key)!.error)}
+          onClose={() => setRunningAll(false)}
+        />
+      ) : null}
       {settingsOpen ? <BoardSettingsDialog theme={theme} prefs={prefs} updatePrefs={updatePrefs} onClose={() => setSettingsOpen(false)} /> : null}
 
       <DeleteIssue
@@ -730,7 +767,8 @@ function Column({
   onOpen,
   onArchive,
   onMenu,
-  onDoneMenu,
+  onMenuButton,
+  queue,
   onCreate,
   shows,
   quick,
@@ -750,7 +788,8 @@ function Column({
   onOpen(key: string): void;
   onArchive(key: string): void;
   onMenu(key: string, at: { x: number; y: number }): void;
-  onDoneMenu?(button: View | null): void;
+  onMenuButton?(button: View | null): void;
+  queue: ReadonlyMap<string, QueueItem>;
   // Shows a tile for a new issue below the cards.
   onCreate?(): void;
   shows(field: FieldId): boolean;
@@ -779,9 +818,7 @@ function Column({
           title={title}
           count={cards.length}
           trailing={
-            column === "done" && cards.length > 0 && onDoneMenu ? (
-              <DoneMenuButton theme={theme} onOpen={onDoneMenu} />
-            ) : null
+            onMenuButton ? <ColumnMenuButton theme={theme} title={title} onOpen={onMenuButton} /> : null
           }
         />
       ) : null}
@@ -800,6 +837,7 @@ function Column({
                   card={card}
                   schedule={schedules.get(card.key)}
                   draft={drafts.get(card.key)}
+                  queued={queue.get(card.key)}
                   shows={shows}
                   quick={quick}
                   recurring={recurring.has(card.key)}
@@ -827,6 +865,7 @@ function CardTile({
   card,
   schedule,
   draft,
+  queued,
   shows,
   quick,
   recurring,
@@ -841,6 +880,7 @@ function CardTile({
   card: BoardCard;
   schedule?: Schedule;
   draft?: DraftStatus;
+  queued?: QueueItem;
   shows(field: FieldId): boolean;
   quick?: QuickFilters;
   recurring?: boolean;
@@ -890,6 +930,7 @@ function CardTile({
           </Text>
           <View style={{ flex: 1 }} />
           {schedule ? <ScheduleBadge theme={theme} schedule={schedule} /> : null}
+          {queued ? <QueueBadge theme={theme} item={queued} /> : null}
           {/* As tall as the button, so the card doesn't move. */}
           <View style={{ flexDirection: "row", alignItems: "center", gap: 8, height: 22 }}>
             {showArchive ? (

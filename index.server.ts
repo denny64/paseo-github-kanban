@@ -4,10 +4,12 @@ import { listComments } from "./server/comments";
 import { createIssue, listDrafts } from "./server/drafts";
 import { addIssueTools, forgetAgent } from "./server/issue-tools";
 import { rememberPaseo } from "./server/paseo";
-import { deletePlan, listPlans, pausePlan, runDuePlans, runPlan, runPlannedBuilds, savePlan, stopPlans } from "./server/plans";
+import { deletePlan, listPlans, pausePlan, planBuildFailed, runDuePlans, runPlan, savePlan, stopPlans } from "./server/plans";
 import { listPulls, mergePull } from "./server/pulls";
+import { addToQueue, endQueue, listQueue, runQueue, stopQueue, tellPlans } from "./server/queue";
 import { cancelSchedule, createSchedule, deleteCard, listSchedules, runDueSchedules } from "./server/schedules";
 import {
+  addToQueueRpc,
   archiveCardRpc,
   boardSettings,
   cancelScheduleRpc,
@@ -20,6 +22,7 @@ import {
   listDraftsRpc,
   listPlansRpc,
   listPullsRpc,
+  listQueueRpc,
   listSchedulesRpc,
   loadBoardRpc,
   mergePullRpc,
@@ -27,6 +30,7 @@ import {
   pausePlanRpc,
   runPlanRpc,
   savePlanRpc,
+  stopQueueRpc,
   updateCardRpc,
 } from "./shared/board";
 
@@ -54,6 +58,10 @@ export default function contribute(server: PluginServerContext) {
   server.handle(deletePlanRpc, deletePlan);
   server.handle(pausePlanRpc, pausePlan);
   server.handle(runPlanRpc, runPlan);
+  server.handle(listQueueRpc, listQueue);
+  server.handle(addToQueueRpc, addToQueue);
+  server.handle(stopQueueRpc, stopQueue);
+  tellPlans(planBuildFailed);
   // Agent activity also hands over a Paseo API, so schedules fire after a
   // daemon restart even if nobody opens the board.
   const unsubscribe = [
@@ -64,10 +72,11 @@ export default function contribute(server: PluginServerContext) {
   ];
   const timer = setInterval(() => {
     void runDueSchedules();
-    void runDuePlans().then(runPlannedBuilds);
+    void runDuePlans().then(runQueue);
   }, 30_000);
   return () => {
     stopPlans();
+    endQueue();
     clearInterval(timer);
     for (const off of unsubscribe) off();
   };

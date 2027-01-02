@@ -264,6 +264,30 @@ export const pausePlanRpc = defineRpc({ name: "plan.pause", input: planId.extend
 // Creates the issues now. The next time stays the same.
 export const runPlanRpc = defineRpc({ name: "plan.run", input: planId, output: planSchema });
 
+// Builds that start one after the other, whatever asked for them.
+const queueItem = z.object({
+  repo: z.string(),
+  number: z.number(),
+  // Of its project.
+  path: z.string(),
+  state: z.enum(["waiting", "building", "failed"]),
+  error: z.string().nullable(),
+});
+export type QueueItem = z.infer<typeof queueItem>;
+const queue = z.object({ items: z.array(queueItem) });
+export const listQueueRpc = defineRpc({ name: "queue.list", input: z.object({}), output: queue });
+export const addToQueueRpc = defineRpc({
+  name: "queue.add",
+  input: z.object({
+    issues: z.array(z.object({ repo: z.string(), number: z.number(), project: z.object({ projectId: z.string(), projectRootPath: z.string() }) })).min(1),
+    config: z.looseObject({ provider: z.string() }),
+    boardId,
+  }),
+  output: queue,
+});
+// Takes out what waits, and what failed.
+export const stopQueueRpc = defineRpc({ name: "queue.stop", input: z.object({}), output: queue });
+
 export const boardSettings = defineSettings({
   id: "board",
   scope: "host",

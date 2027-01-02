@@ -1,12 +1,12 @@
 import { ScrollView } from "@getpaseo/plugin/client/react-native";
 import type { ReactNode } from "react";
 import { Pressable, Text, View } from "react-native";
-import { COLUMNS, type ColumnId, type DraftStatus, type Schedule } from "../shared/board";
+import { COLUMNS, type ColumnId, type DraftStatus, type QueueItem, type Schedule } from "../shared/board";
 import type { FieldId } from "../shared/fields";
 import { timeAgo } from "../shared/time";
 import {
   ColumnHeading,
-  DoneMenuButton,
+  ColumnMenuButton,
   DraftBadge,
   IconButton,
   LabelPill,
@@ -24,6 +24,7 @@ import { RightClick } from "./issue-menu";
 import { CardPull } from "./pull-request";
 import { QuickFilter, type QuickFilters } from "./quick-filter";
 import { RepoTag } from "./repo-icon";
+import { QueueBadge } from "./run-all";
 import { type BoardCard, cardRef, repoName } from "./use-boards";
 
 // Every card on one scrolling page, grouped by column in board order.
@@ -37,7 +38,9 @@ export function ListView({
   onOpen,
   onArchive,
   onMenu,
-  onDoneMenu,
+  hasMenu,
+  onColumnMenu,
+  queue,
   onCreate,
   shows,
   quick,
@@ -53,7 +56,10 @@ export function ListView({
   onOpen(key: string): void;
   onArchive(key: string): void;
   onMenu(key: string, at: { x: number; y: number }): void;
-  onDoneMenu(button: View | null): void;
+  // Whether a column has anything to choose from.
+  hasMenu(column: ColumnId): boolean;
+  onColumnMenu(column: ColumnId, button: View | null): void;
+  queue: ReadonlyMap<string, QueueItem>;
   onCreate?(): void;
   shows(field: FieldId): boolean;
   quick: QuickFilters;
@@ -78,9 +84,7 @@ export function ListView({
               title={column.title}
               count={cards.length}
               trailing={
-                column.id === "done" && cards.length > 0 ? (
-                  <DoneMenuButton theme={theme} onOpen={onDoneMenu} />
-                ) : null
+                hasMenu(column.id) ? <ColumnMenuButton theme={theme} title={column.title} onOpen={(button) => onColumnMenu(column.id, button)} /> : null
               }
             />
             {cards.length === 0 ? column.id === "todo" && onCreate ? null : (
@@ -103,6 +107,7 @@ export function ListView({
                       compact={compact}
                       schedule={schedules.get(card.key)}
                       draft={drafts.get(card.key)}
+                      queued={queue.get(card.key)}
                       shows={shows}
                       quick={quick}
                       recurring={recurring.has(card.key)}
@@ -129,6 +134,7 @@ function ListRow({
   compact,
   schedule,
   draft,
+  queued,
   shows,
   quick,
   recurring,
@@ -142,6 +148,7 @@ function ListRow({
   compact: boolean;
   schedule?: Schedule;
   draft?: DraftStatus;
+  queued?: QueueItem;
   shows(field: FieldId): boolean;
   quick: QuickFilters;
   recurring: boolean;
@@ -189,7 +196,7 @@ function ListRow({
             {recurring ? <RecurringMark theme={theme} /> : null}
             {shows("pull") ? <CardPull theme={theme} card={card} /> : null}
             {shows("tasks") ? <TaskProgress theme={theme} body={card.body} column={card.column} /> : null}
-            {schedule ? <ScheduleBadge theme={theme} schedule={schedule} /> : null}
+            {schedule ? <ScheduleBadge theme={theme} schedule={schedule} /> : null}{queued ? <QueueBadge theme={theme} item={queued} /> : null}
             {draft ? <DraftBadge theme={theme} draft={draft} /> : null}
           </View>
         </View>
@@ -213,7 +220,7 @@ function ListRow({
             {shows("labels") && card.labels.length > 2 ? <Text style={muted}>+{card.labels.length - 2}</Text> : null}
           </View>
           {draft ? <DraftBadge theme={theme} draft={draft} /> : null}
-          {schedule ? <ScheduleBadge theme={theme} schedule={schedule} /> : null}
+          {schedule ? <ScheduleBadge theme={theme} schedule={schedule} /> : null}{queued ? <QueueBadge theme={theme} item={queued} /> : null}
           {shows("assignees") && card.assignees.length > 0 ? (
             <Text style={muted} numberOfLines={1}>
               @{card.assignees[0]}

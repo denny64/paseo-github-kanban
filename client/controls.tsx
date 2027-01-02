@@ -356,13 +356,13 @@ export function IconButton({
   );
 }
 
-// The three dots in the Done heading.
-export function DoneMenuButton({ theme, onOpen }: { theme: Theme; onOpen(button: View | null): void }) {
+// The three dots in a column's heading.
+export function ColumnMenuButton({ theme, title, onOpen }: { theme: Theme; title: string; onOpen(button: View | null): void }) {
   const ref = useRef<View>(null);
   return (
     // Taller than the heading's text, which would push this column down.
     <View ref={ref} style={{ marginVertical: -4 }}>
-      <IconButton theme={theme} icon="Ellipsis" size={16} accessibilityLabel="More for Done" onPress={() => onOpen(ref.current)} />
+      <IconButton theme={theme} icon="Ellipsis" size={16} accessibilityLabel={`More for ${title}`} onPress={() => onOpen(ref.current)} />
     </View>
   );
 }
